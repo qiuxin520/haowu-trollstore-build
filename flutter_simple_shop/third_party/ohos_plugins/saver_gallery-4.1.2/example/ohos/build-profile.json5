@@ -1,0 +1,53 @@
+{
+  "app": {
+    "signingConfigs": [
+      {
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "/Users/housemao/.ohos/config/default_ohos_H-buRIWYzisXMr3Zin99LcsHy2BY5r1OYQJiw4AHTP8=.cer",
+          "storePassword": "0000001BFCBDB70381A52715B1E8F451DE94172D02423E1429873287BCC0B282FF06D7CD501F687353D1F4",
+          "keyAlias": "debugKey",
+          "keyPassword": "0000001B8484DB3D68381B467CAD38A75C49C60E660E0BE52D4954A27813D350A3E3752331BFC7CE822D3C",
+          "profile": "/Users/housemao/.ohos/config/default_ohos_H-buRIWYzisXMr3Zin99LcsHy2BY5r1OYQJiw4AHTP8=.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "/Users/housemao/.ohos/config/default_ohos_H-buRIWYzisXMr3Zin99LcsHy2BY5r1OYQJiw4AHTP8=.p12"
+        }
+      }
+    ],
+    "products": [
+      {
+        "name": "default",
+        "signingConfig": "default",
+        "compatibleSdkVersion": "5.0.0(12)",
+        "runtimeOS": "HarmonyOS"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saver_gallery",
+      "srcPath": "../../ohos",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    }
+  ]
+}

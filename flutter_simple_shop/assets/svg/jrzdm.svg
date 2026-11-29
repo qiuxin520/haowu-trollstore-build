@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="96" viewBox="0 0 400 96">
+  <!-- 左侧:粉色购物袋图标(白色提手+对勾) -->
+  <g transform="translate(4,10)">
+    <rect x="0" y="0" width="76" height="76" rx="18" fill="#FF3D6E"/>
+    <!-- 提手 -->
+    <path d="M24 32 v-6 a14 14 0 0 1 28 0 v6" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+    <!-- 袋身 -->
+    <path d="M18 32 h40 l-4 32 h-32 z" fill="#FFFFFF"/>
+    <!-- 袋身对勾 -->
+    <path d="M29 48 l7 7 l14 -15" fill="none" stroke="#FF3D6E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <!-- 右侧文字:今日值得买 -->
+  <text x="94" y="66" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="50" font-weight="700" fill="#2B2B2B" letter-spacing="1">今日值得买</text>
+</svg>

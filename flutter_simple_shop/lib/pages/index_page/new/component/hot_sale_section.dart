@@ -1,0 +1,1495 @@
+part of '../../../index.dart';
+
+///参考网站 wap 版「限时秒杀」配色(取自 app.4ef11b80.css 的 .home-row.two)
+const Color _kSeckillTitle = Color(0xFF333333); // 标题 .name
+const Color _kSeckillSlogan = Color(0xFFFF7301); // 商品卖点 .g-row li .time
+const Color _kSeckillClock = Color(0xFFFF6101); // 倒计时 .tag div
+const Color _kSeckillPrice = Color(0xFFFF2B22); // 价格 .my
+
+/// 首页所有商品价格统一字号（用户要求：金额字体与其它模块一样大小）。
+/// 秒杀 / 全网热销榜 / 大家都在领 三处共用，不再按 compact 或商品分别设值，
+/// 避免同一行里出现「¥74.4 大、¥42 小」的视觉差。
+const double _kHomePriceFontSize = 19;
+const double _kHomePriceSymbolFontSize = 12;
+
+///首页线报公告条(对接底栏"优惠线报"同源数据:好单库v3实时线报):
+///左侧红色"线报"标签+轮换真实线报文案,点击跳转底栏优惠线报页
+final _xianbaoBarItemsProvider =
+    FutureProvider.autoDispose<List<HdkXianbaoItem>>((ref) async {
+  ref.watch(_homeRefreshTick);
+  //线报接口偶发限流,失败自动重试,最终仍失败则回退内置文案
+  for (var attempt = 0; attempt < 3; attempt++) {
+    try {
+      final data = await MyNewApiByHdkXianbao()
+          .request(const R(showDefaultLoading: false, data: {'min_id': '1'}));
+      //用 headline 而不是 showText:前者已剥离 @@HDK_ITEM:xxx@@ 内部转链标记与链接,
+      //否则把多行压成一行时会把服务端标记一起显示到首页滚动条上
+      final items = data
+          .where((e) => e.headline.isNotEmpty)
+          .take(20)
+          .toList();
+      if (items.isNotEmpty) return items;
+      break;
+    } catch (_) {
+      if (attempt < 2) {
+        await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+      }
+    }
+  }
+  //线报拉取失败或为空时返回空列表,展示层回退到内置文案
+  return const <HdkXianbaoItem>[];
+});
+
+class XianbaoBar extends StatefulWidget {
+  static const fallbackMessages = <String>[
+    '限时秒杀整点开启,好货低至1折,先到先得~',
+    '9块9包邮专区每日更新,白菜价好物天天淘~',
+    '领券再下单,隐藏优惠券最高省300元~',
+    '热销榜实时更新,百万淘友都在抢的爆款~',
+    '下单复制淘口令,打开淘宝APP即可领券购买~',
+  ];
+
+  const XianbaoBar({super.key});
+
+  @override
+  State<XianbaoBar> createState() => _XianbaoBarState();
+}
+
+class _XianbaoBarState extends State<XianbaoBar> {
+  Timer? _timer;
+  int _index = 0;
+  List<String> _messages = XianbaoBar.fallbackMessages;
+
+  @override
+  void initState() {
+    super.initState();
+    //监听首页刷新通知(详情页返回/切tab回来时重建本模块并重新拉线报)
+    kHomeRefreshNotifier.addListener(_onHomeRefresh);
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (mounted && _messages.isNotEmpty) {
+        setState(() => _index = (_index + 1) % _messages.length);
+      }
+    });
+  }
+
+  void _onHomeRefresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    kHomeRefreshNotifier.removeListener(_onHomeRefresh);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        context.navToWidget(to: const XianbaoIndex());
+      },
+      child: Container(
+        height: 38,
+        margin: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.only(left: 4, right: 12),
+        decoration: BoxDecoration(
+            color: context.cardColor, borderRadius: BorderRadius.circular(19)),
+        child: Row(
+          children: [
+            //线报图标:后台样式图,失败时回退红底白字标签
+            Image.network(
+              'https://cmsstaticv2.ffquan.cn/img/icon1.323c6360.png',
+              width: 40,
+              height: 24,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                    color: const Color.fromRGBO(252, 54, 74, 1.0),
+                    borderRadius: BorderRadius.circular(15)),
+                child: const Text('线报',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Consumer(builder: (context, ref, _) {
+                //watch 刷新计数器:详情页返回/切tab回来时强制重建并重新拉取线报
+                ref.watch(_homeRefreshTick);
+                final items = ref.watch(_xianbaoBarItemsProvider).valueOrNull ??
+                    const <HdkXianbaoItem>[];
+                final messages = items.isEmpty
+                    ? XianbaoBar.fallbackMessages
+                    : items.map((e) => e.headline).toList();
+                if (!listEquals(messages, _messages)) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) {
+                      setState(() {
+                        _messages = messages;
+                        _index = 0;
+                      });
+                    }
+                  });
+                }
+                final text =
+                    _messages.isEmpty ? '' : _messages[_index % _messages.length];
+                return AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 400),
+                  transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                          position: Tween<Offset>(
+                                  begin: const Offset(0, 0.5), end: Offset.zero)
+                              .animate(animation),
+                          child: child)),
+                  child: Text(
+                    text,
+                    key: ValueKey(text),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.textTheme.bodySmall,
+                  ),
+                );
+              }),
+            ),
+            const Icon(Icons.chevron_right, size: 16, color: Colors.grey),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+///秒杀数据刷新刻度:每5分钟发射一次(无人监听时自动停止)。
+///首页秒杀商品数据不需要随页面重建实时重拉,定时5分钟更新即可;
+///倒计时/场次文字仍由 FlashSaleSection 内部每秒 setState 实时刷新。
+final _flashSaleTick = StreamProvider.autoDispose<int>((ref) async* {
+  var tick = 0;
+  while (true) {
+    yield tick++;
+    await Future.delayed(const Duration(minutes: 5));
+  }
+});
+
+///限时秒杀(咚咚抢):场次倒计时+横向大图商品卡,数据来自大淘客整点抢购
+///接口偶发限流/超时,失败自动重试一次
+final _flashSaleProvider =
+    FutureProvider.autoDispose<MyDdqData>((ref) async {
+  //只按5分钟刻度刷新数据,不再随首页重建/详情页返回实时重拉
+  ref.watch(_flashSaleTick);
+  try {
+    return await MyNewApiByDdqGoods().request(const RequestParams(
+        showDefaultLoading: false, data: {'pageId': '1', 'pageSize': '10'}));
+  } catch (_) {
+    await Future.delayed(const Duration(milliseconds: 600));
+    return await MyNewApiByDdqGoods().request(const RequestParams(
+        showDefaultLoading: false, data: {'pageId': '1', 'pageSize': '10'}));
+  }
+});
+
+class FlashSaleSection extends ConsumerStatefulWidget {
+  final bool compact;
+
+  const FlashSaleSection({super.key, this.compact = false});
+
+  @override
+  ConsumerState<FlashSaleSection> createState() => _FlashSaleSectionState();
+}
+
+class _FlashSaleSectionState extends ConsumerState<FlashSaleSection> {
+  Timer? _timer;
+
+  ///倒计时锚点:数据首次加载/场次切换的时刻。
+  ///线上 /flashsale 用 van-count-down,time = 下一场(status=2) - 当前场(status=1) 的固定时长,
+  ///页面加载即从该时长往下倒(刷新重置)。这里用锚点等价模拟:
+  ///剩余 = 固定时长 - (now - 锚点)。
+  DateTime? _countdownAnchor;
+  Duration _countdownBase = Duration.zero; // 本场总时长(锚点时刻的基准)
+
+  @override
+  void initState() {
+    super.initState();
+    //监听首页刷新通知(详情页返回/切tab回来时重建本模块并重新拉秒杀数据)
+    kHomeRefreshNotifier.addListener(_onHomeRefresh);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _onHomeRefresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    kHomeRefreshNotifier.removeListener(_onHomeRefresh);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  ///线上 /flashsale 秒杀倒计时总时长:
+  ///  nowRound = roundsList 里 status==1(疯抢中) 的场次时间
+  ///  nextRound = roundsList 里 status==2(即将开始) 里最早的一场
+  ///  ddqTime = nextRound - nowRound (本场总时长,如 00:00 -> 08:00 = 8小时)
+  DateTime? _roundTime(MyDdqData data, int status) {
+    DateTime? parse(String s) => DateTime.tryParse(s.replaceAll(' ', 'T'));
+    DateTime? hit;
+    for (final r in data.roundsList) {
+      if (r.status != status) continue;
+      final t = parse(r.ddqTime);
+      if (t == null) continue;
+      if (hit == null || t.isBefore(hit)) hit = t;
+    }
+    return hit;
+  }
+
+  ///本场倒计时总时长(下一场 - 当前场),与网站一致。
+  ///取不到时用 data.ddqTime 兜底,再取不到用 12 分钟(网站 van-count-down 默认值)。
+  Duration _roundDuration(MyDdqData data) {
+    final cur = _roundTime(data, 1);
+    final next = _roundTime(data, 2);
+    if (cur != null && next != null && next.isAfter(cur)) {
+      return next.difference(cur);
+    }
+    final fallback = DateTime.tryParse(data.ddqTime.replaceAll(' ', 'T'));
+    if (fallback != null && fallback.isAfter(cur ?? fallback)) {
+      return fallback.difference(cur ?? fallback);
+    }
+    return const Duration(minutes: 12);
+  }
+
+  String _formatRemaining() {
+    var left = _countdownBase;
+    if (_countdownAnchor != null) {
+      final elapsed = DateTime.now().difference(_countdownAnchor!);
+      left = _countdownBase - elapsed;
+      if (left.isNegative) left = Duration.zero;
+    }
+    final h = left.inHours.clamp(0, 99).toString().padLeft(2, '0');
+    final m = (left.inMinutes % 60).toString().padLeft(2, '0');
+    final s = (left.inSeconds % 60).toString().padLeft(2, '0');
+    return '$h:$m:$s';
+  }
+
+  ///场次标签:与参考站 wap 一致,直接取本机当前小时(05:28 -> "5点场")
+  ///每秒刷新的计时器会让跨整点时自动切换到新场次,不再固定显示接口的"0点场"
+  String _roundLabel() => '${DateTime.now().hour}点场';
+
+  @override
+  Widget build(BuildContext context) {
+    //秒杀数据按5分钟刻度刷新(_flashSaleProvider),本处不再随首页重建重绘
+    final compact = widget.compact;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        //标题行(1:1 参考网站 wap):深灰粗标题 + 橙色闪电场次胶囊 + 橙红倒计时
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              context.navToWidget(to: const DdqIndexHome());
+            },
+            child: Row(
+              children: [
+                Text('限时秒杀',
+                    style: TextStyle(
+                        fontSize: compact ? 18 : 22,
+                        fontWeight: FontWeight.w700,
+                        color: context.isDarkModel
+                            ? Colors.white
+                            : _kSeckillTitle,
+                        letterSpacing: -0.5)),
+                const SizedBox(width: 4),
+                //网站同款胶囊:橙色「N点场」+ 闪电缺口 + 浅米黄「HH:mm:ss」
+                SizedBox(
+                  width: compact ? 108 : 140,
+                  height: compact ? 21 : 27,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Image.asset('assets/seckill_tag_bg.png',
+                            fit: BoxFit.fill),
+                      ),
+                      Positioned(
+                        left: 0,
+                        width: compact ? 44 : 58,
+                        top: 0,
+                        bottom: 0,
+                        child: Center(
+                          child: Text(
+                            _roundLabel(),
+                            style: TextStyle(
+                                fontSize: compact ? 10 : 12,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: compact ? 4 : 6,
+                        top: 0,
+                        bottom: 0,
+                        child: Center(
+                          child: Text(
+                            _formatRemaining(),
+                            style: TextStyle(
+                                fontSize: compact ? 10 : 13,
+                                color: _kSeckillClock,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ]),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                if (!compact)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('更多',
+                          style: context.textTheme.bodySmall
+                              ?.copyWith(color: Colors.grey)),
+                      const Icon(Icons.chevron_right,
+                          size: 16, color: Colors.grey)
+                    ],
+                  )
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        ref.watch(_flashSaleProvider).when(
+              data: (data) {
+                if (data.goodsList.isEmpty) {
+                  return _FlashSalePlaceholder(
+                      height: compact ? 170 : 200,
+                      icon: Icons.inventory_2_outlined,
+                      message: '暂无限时秒杀商品',
+                      onRetry: () => ref.invalidate(_flashSaleProvider));
+                }
+                //与网站一致:倒计时 = 本场总时长 - 自锚点起已过的时间。
+                //锚点只在首次加载或场次总时长变化时重置(网站刷新页面即重置),
+                //本处数据 5 分钟刷新一次但总时长不变时不重置,保证数字持续递减。
+                final total = _roundDuration(data);
+                if (_countdownAnchor == null || total != _countdownBase) {
+                  _countdownBase = total;
+                  _countdownAnchor = DateTime.now();
+                }
+                if (compact) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: SizedBox(
+                      //与「全网热销榜」compact 分支同高(170),保证 1:1 主图不被挤压
+                      height: 170,
+                      child: Row(
+                        children: [
+                          Expanded(
+                              child: _FlashSaleGoodsItem(data.goodsList.first,
+                                  compact: true)),
+                          const SizedBox(width: 6),
+                          if (data.goodsList.length > 1)
+                            Expanded(
+                                child: _FlashSaleGoodsItem(data.goodsList[1],
+                                    compact: true)),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                return SizedBox(
+                  height: 200,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    itemCount:
+                        data.goodsList.length.clamp(0, 10),
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (context, index) =>
+                        _FlashSaleGoodsItem(data.goodsList[index]),
+                  ),
+                );
+              },
+              loading: () => SizedBox(
+                  height: compact ? 170 : 200,
+                  child: Center(child: SheepLoading())),
+              error: (e, s) => _FlashSalePlaceholder(
+                  height: compact ? 170 : 200,
+                  icon: Icons.cloud_off,
+                  message: '限时秒杀加载失败,点击重试',
+                  onRetry: () => ref.invalidate(_flashSaleProvider)),
+            ),
+      ],
+    );
+  }
+
+}
+
+///秒杀区占位(加载失败/空数据):图标+文案+点击重试
+class _FlashSalePlaceholder extends StatelessWidget {
+  final double height;
+  final IconData icon;
+  final String message;
+  final VoidCallback onRetry;
+
+  const _FlashSalePlaceholder({
+    required this.height,
+    required this.icon,
+    required this.message,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onRetry,
+      child: SizedBox(
+        height: height,
+        width: double.infinity,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 30, color: Colors.grey[400]),
+            const SizedBox(height: 6),
+            Text(message,
+                style: TextStyle(fontSize: 12, color: Colors.grey[500])),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FlashSaleGoodsItem extends StatelessWidget {
+  final Product product;
+  final bool compact;
+
+  const _FlashSaleGoodsItem(this.product, {this.compact = false});
+
+  ///卡片中部胶囊标签:从标题提取卖点短语(取第一个非空分段,最长8字)
+  String get _tag {
+    final t = product.dtitle
+        .replaceAll(RegExp(r'[^\u4e00-\u9fa5A-Za-z0-9]+'), ' ')
+        .trim();
+    if (t.isEmpty) return '超值好物';
+    final seg = t.split(RegExp(r'\s+')).first;
+    return seg.length > 8 ? seg.substring(0, 8) : seg;
+  }
+
+  ///网站那行橙色大字卖点 = 接口 specialText[0]。
+  ///后端代理把 JsonElement 序列化成了 {content: "..."} 对象,这里两种格式都兼容;
+  ///没有 specialText 时回退到商品名短句。
+  String get _slogan {
+    for (final e in product.specialText) {
+      final s = e is String
+          ? e.trim()
+          : (e is Map ? (e['content']?.toString().trim() ?? '') : '');
+      if (s.isNotEmpty) return s;
+    }
+    return _tag;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        NavigatorUtil.gotoGoodsDetailPage(context, product.id.toString(),
+            newViewPage: true, product: product);
+      },
+      child: SizedBox(
+        width: compact ? double.infinity : 132,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            //与「全网热销榜」同款:1:1 正方形主图铺满卡片宽度,
+            //去掉原来的卡片白底和 4px 内边距,不再出现「小一圈、带白边」的观感。
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                context.navToWidget(to: const DdqIndexHome());
+              },
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: SimpleImage(
+                    url: MImageUtils.magesProcessor(product.mainPic),
+                    radius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            //网站同款:白底全圆角胶囊 + 淡橙投影 + 橙色大字卖点(specialText[0])
+            //固定高度22、下间距4,与「全网热销榜」卡片完全一致,保证两侧胶囊/价格对齐
+            Container(
+              height: 22,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(11),
+                  boxShadow: [
+                    BoxShadow(
+                        color: _kSeckillSlogan.withValues(alpha: 0.14),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2)),
+                  ]),
+              child: Text(_slogan,
+                  maxLines: 1,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: compact ? 12 : 13,
+                      fontWeight: FontWeight.w600,
+                      color: _kSeckillSlogan)),
+            ),
+            const SizedBox(height: 4),
+            //网站同款:红色 #ff2b22 价格,居中;字号与首页其它模块统一
+            Text.rich(
+              TextSpan(children: [
+                TextSpan(
+                    text: '¥',
+                    style: const TextStyle(
+                        fontSize: _kHomePriceSymbolFontSize,
+                        color: _kSeckillPrice,
+                        fontWeight: FontWeight.w700)),
+                TextSpan(
+                    text: product.actualPrice.toString(),
+                    style: const TextStyle(
+                        fontSize: _kHomePriceFontSize,
+                        color: _kSeckillPrice,
+                        fontWeight: FontWeight.w700)),
+              ]),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+///全网热销榜:与参考站 wap 同源同参 get-ranking-list(rankType=1 = 2小时实时榜)
+///参考站 initBrandProduct(): getRankingList({rankType:1,pageId:1,pageSize:2})
+///前端每 60 秒自动重拉,后端 /top 缓存已缩短到 30 秒,两侧都跟网站一样实时变化
+final _hotSaleProvider = FutureProvider.autoDispose<List<Product>>((ref) async {
+  ref.watch(_homeRefreshTick);
+  Future<List<Product>> fetch() => MyNewApiByTopGoods().request(const RequestParams(
+      showDefaultLoading: false,
+      data: {'rankType': '1', 'pageId': '1', 'pageSize': '2'}));
+  try {
+    return await fetch();
+  } catch (_) {
+    await Future.delayed(const Duration(milliseconds: 500));
+    return await fetch();
+  }
+});
+
+class HotSaleSection extends ConsumerStatefulWidget {
+  final bool compact;
+
+  const HotSaleSection({super.key, this.compact = false});
+
+  @override
+  ConsumerState<HotSaleSection> createState() => _HotSaleSectionState();
+}
+
+class _HotSaleSectionState extends ConsumerState<HotSaleSection> {
+  Timer? _refreshTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    //与参考站一样实时更新:每 60 秒重新拉取 2 小时实时榜(后端缓存 30 秒)
+    _refreshTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted) ref.invalidate(_hotSaleProvider);
+    });
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = widget.compact;
+    //外层包 ValueListenableBuilder:详情页返回/切tab回来时强制重建本模块,
+    //重建时 ref.watch 重新订阅 provider(autoDispose 场景下会重新拉取数据)
+    return ValueListenableBuilder<int>(
+      valueListenable: kHomeRefreshNotifier,
+      builder: (context, _, __) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        //标题行(1:1 参考站 wap):深灰粗标题 + 浅粉「实时好货」标签(柱状图小图标)
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              context.navToWidget(to: const HotRankPage());
+            },
+            child: Row(
+              children: [
+                Text('全网热销榜',
+                    style: TextStyle(
+                        fontSize: compact ? 18 : 22,
+                        fontWeight: FontWeight.w700,
+                        color: context.isDarkModel
+                            ? Colors.white
+                            : _kSeckillTitle,
+                        letterSpacing: -0.5)),
+                const SizedBox(width: 3),
+                SizedBox(
+                  //与「限时秒杀」场次胶囊同高,保证两个板块标题行完全对齐
+                  width: compact ? 66 : 84,
+                  height: compact ? 21 : 27,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Image.asset('assets/rank_realtime_tag_bg.png',
+                            fit: BoxFit.fill),
+                      ),
+                      Center(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Image.asset('assets/rank_realtime_icon.png',
+                                width: compact ? 10 : 12,
+                                height: compact ? 10 : 12),
+                            const SizedBox(width: 2),
+                            Text('实时好货',
+                                style: TextStyle(
+                                    fontSize: compact ? 10 : 12,
+                                    color: const Color(0xFFFE2B4B),
+                                    fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                if (!compact)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('更多',
+                          style: context.textTheme.bodySmall
+                              ?.copyWith(color: Colors.grey)),
+                      const Icon(Icons.chevron_right,
+                          size: 16, color: Colors.grey)
+                    ],
+                  )
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        //横向商品
+        ref.watch(_hotSaleProvider).when(
+              //定时刷新期间保留旧数据,不闪回加载态
+              skipLoadingOnRefresh: true,
+              data: (list) {
+                if (list.isEmpty) {
+                  return const SizedBox(
+                      height: 170,
+                      child: Center(child: Text('热销榜暂无数据,下拉重试')));
+                }
+                return compact
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: SizedBox(
+                          height: 170,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _HotSaleGoodsItem(list.first, rank: 1),
+                              ),
+                              const SizedBox(width: 6),
+                              if (list.length > 1)
+                                Expanded(
+                                  child: _HotSaleGoodsItem(list[1], rank: 2),
+                                ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : SizedBox(
+                        height: 170,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          itemCount: list.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: 10),
+                          itemBuilder: (context, index) => SizedBox(
+                              width: 120,
+                              child: _HotSaleGoodsItem(list[index],
+                                  rank: index + 1)),
+                        ),
+                      );
+              },
+              loading: () => const SizedBox(
+                  height: 170,
+                  child: Center(child: SheepLoading())),
+              error: (e, s) => const SizedBox(
+                  height: 170,
+                  child: Center(child: Text('热销榜加载失败,下拉重试'))),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+///全网热销榜商品卡(1:1 参考站 wap .home-row .g-row li):
+///主图 + 排名角标 PNG → 「2小时抢100+」渐变胶囊 → 居中大号红色价格
+class _HotSaleGoodsItem extends StatelessWidget {
+  final Product product;
+  final int rank;
+
+  const _HotSaleGoodsItem(this.product, {required this.rank});
+
+  ///参考站 Vue filter salesNum(fa7d 的 h 函数):100 -> "100+"
+  String _salesNum(num n) {
+    final v = n.toInt();
+    if (v <= 0) return '0';
+    if (v <= 100) return v <= 30 ? '10+' : (v <= 70 ? '50+' : '100+');
+    if (v <= 1000) {
+      final e = (v ~/ 200) * 200;
+      if (e == 0) return '200+';
+      if (e == 1000) return '1000+';
+      return '$e+';
+    }
+    if (v <= 10000) {
+      final e = (v ~/ 500) * 500;
+      if (e == 0) return '500+';
+      if (e == 10000) return '1万+';
+      return '$e+';
+    }
+    return '${(v / 10000).toStringAsFixed(1)}万+';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isSecond = rank == 2;
+    return GestureDetector(
+      onTap: () => NavigatorUtil.gotoGoodsDetailPage(
+          context, product.id.toString(), newViewPage: true, product: product),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          //主图 + 左上角排名角标(第1名橙黄 / 第2名灰蓝,均取自网站 CSS base64)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Stack(
+              children: [
+                AspectRatio(
+                  aspectRatio: 1,
+                  child: SimpleImage(
+                    url: MImageUtils.magesProcessor(product.mainPic),
+                    radius: BorderRadius.circular(8),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  child: SizedBox(
+                    width: 22,
+                    height: 24,
+                    child: Stack(
+                      children: [
+                        Image.asset(
+                          isSecond
+                              ? 'assets/rank_num_2.png'
+                              : 'assets/rank_num_1.png',
+                          fit: BoxFit.fill,
+                        ),
+                        Center(
+                          child: Text('$rank',
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          //「2小时抢100+」全圆角渐变胶囊
+          Container(
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerRight,
+                end: Alignment.centerLeft,
+                colors: isSecond
+                    ? const [Color(0xFF95AEBF), Color(0xFFBECBD2)]
+                    : const [Color(0xFFFF7300), Color(0xFFFFB717)],
+              ),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Text(
+              '2小时抢${_salesNum(product.twoHoursSales)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 11,
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(height: 4),
+          //居中红色价格(.my #ff2b22 w700);字号与秒杀/大家都在领统一
+          Text.rich(
+              TextSpan(children: [
+                const TextSpan(
+                    text: '¥',
+                    style: TextStyle(
+                        fontSize: _kHomePriceSymbolFontSize,
+                        color: _kSeckillPrice,
+                        fontWeight: FontWeight.w700)),
+                TextSpan(
+                    text: product.actualPrice.toString(),
+                    style: const TextStyle(
+                        fontSize: _kHomePriceFontSize,
+                        color: _kSeckillPrice,
+                        fontWeight: FontWeight.w700)),
+              ]),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    );
+  }
+}
+
+///大家都在领(营销精选,限时秒杀下方):标题+今日实时领券数+领券滚动条+每屏3张商品卡+领券进度
+///数据源与参考站 wap(xszaa.yhzu.cn/index.php?r=index/wap)完全一致:
+///cmsopenapi /api/goods/search?choice=1&brand=1&activityGroup=1,3,4,6,11&version=v1.0.0
+///后端 /ffquan-search 代理自动注入 site_id/token 并续期,所以数字/商品与网站同源
+final _choiceGoodsProvider =
+    FutureProvider.autoDispose<List<Product>>((ref) async {
+  ref.watch(_homeRefreshTick);
+  Future<List<Product>> fetch() => MyNewApiBySimpleGoodsList(
+          '/tkapi/api/v1/dtk/apis/ffquan-search')
+      .request(const RequestParams(
+          showDefaultLoading: false,
+          data: {
+        'choice': '1',
+        'brand': '1',
+        'activityGroup': '1,3,4,6,11',
+        'version': 'v1.0.0',
+      }));
+  try {
+    return await fetch();
+  } catch (_) {
+    //偶发限流自动重试一次
+    await Future.delayed(const Duration(milliseconds: 600));
+    return await fetch();
+  }
+});
+
+class ChoiceGoodsSection extends ConsumerStatefulWidget {
+  const ChoiceGoodsSection({super.key});
+
+  @override
+  ConsumerState<ChoiceGoodsSection> createState() => _ChoiceGoodsSectionState();
+}
+
+class _ChoiceGoodsSectionState extends ConsumerState<ChoiceGoodsSection> {
+  Timer? _timer;
+  Timer? _refreshTimer;
+  int _msgIndex = 0;
+  int _page = 0;
+  int _total = 0; //今日实时领券总数(参考站 wap 同款算法,见 _totalQuan)
+  List<Product> _goods = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    //监听首页刷新通知(详情页返回/切tab回来时重建本模块并重新拉数据)
+    kHomeRefreshNotifier.addListener(_onHomeRefresh);
+    //领券消息滚动
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (mounted && _goods.isNotEmpty) {
+        setState(() => _msgIndex = (_msgIndex + 1) % _goods.length);
+      }
+    });
+    //数据定时刷新:每60秒重新拉取,让"今日实时领券数"和商品/已领进度跟着动起来
+    _refreshTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted) ref.invalidate(_choiceGoodsProvider);
+    });
+  }
+
+  void _onHomeRefresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    kHomeRefreshNotifier.removeListener(_onHomeRefresh);
+    _timer?.cancel();
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  ///今日实时领券数(千分位格式化)
+  String get _receiveTotalText => _comma(_total);
+
+  ///参考站 wap「今日实时领券」原样算法(app.4c53abe3.js 的 module-coupon totalQuan):
+  ///取商品列表前 10 个,每个商品 sum = 券总量 + 已领量;
+  ///已领 >= sum/2 时记「已领」,否则记 (已领 + sum/2).floor(),最后累加。
+  ///网站 filterFormat 即千分位,所以同参数同算法下两边数字完全一致。
+  int _totalQuan(List<Product> goods) {
+    var total = 0;
+    for (final g in goods.take(10)) {
+      final sum = g.couponTotalNum + g.couponReceiveNum;
+      final received = g.couponReceiveNum;
+      final half = sum / 2;
+      total += (received >= half ? received : (received + half).floor()).toInt();
+    }
+    return total;
+  }
+
+  String _comma(int n) {
+    final s = n.toString();
+    final b = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      final remain = s.length - i;
+      b.write(s[i]);
+      if (remain > 1 && remain % 3 == 1) b.write(',');
+    }
+    return b.toString();
+  }
+
+  ///滚动条文案:模拟"1xx****xxxx 刚刚领取了优惠券【商品】"
+  String _tickerMsg(Product p, int i) {
+    final t =
+        p.dtitle.length > 12 ? p.dtitle.substring(0, 12) : p.dtitle;
+    return '1${20 + i % 70}*****${1000 + (i * 137) % 9000} 刚刚领取了优惠券【$t】';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    //watch 刷新计数器:详情页返回/切tab回来时强制重建本模块并重新拉取数据
+    ref.watch(_homeRefreshTick);
+    return ref.watch(_choiceGoodsProvider).when(
+          //定时刷新期间保留旧数据展示,不闪回加载态
+          skipLoadingOnRefresh: true,
+          data: (goods) {
+            if (goods.isEmpty) return const SizedBox.shrink();
+            _total = _totalQuan(goods);
+            _goods = goods.take(12).toList();
+            final pages = (_goods.length / 3).ceil();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                //标题行:大家都在领 + 今日实时领券数
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Text('大家都在领',
+                          style: TextStyle(
+                              fontSize: 17, fontWeight: FontWeight.bold)),
+                      const Spacer(),
+                      Text(_receiveTotalText,
+                          style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Color.fromRGBO(252, 54, 74, 1.0))),
+                      Text(' 今日实时领券',
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.grey[600])),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                //领券滚动条
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [
+                        Color(0xFFFFF7E6),
+                        Color(0xFFFFEFD9),
+                      ]),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Row(
+                      children: [
+                        //举杯牛贴纸(用户提供的图片,替换原😋emoji)
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.asset('assets/images/niu_niu.png',
+                              height: 24, width: 24, fit: BoxFit.cover),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 400),
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                    opacity: animation,
+                                    child: SlideTransition(
+                                        position: Tween<Offset>(
+                                                begin: const Offset(0, 0.5),
+                                                end: Offset.zero)
+                                            .animate(animation),
+                                        child: child)),
+                            child: Text(
+                              _tickerMsg(_goods[_msgIndex % _goods.length],
+                                  _msgIndex),
+                              key: ValueKey(_msgIndex),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 12, color: Color(0xFF995A1D)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                //商品卡:每屏3张,横向翻页
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: SizedBox(
+                    height: 232,
+                    child: PageView.builder(
+                      itemCount: pages,
+                      onPageChanged: (i) => setState(() => _page = i),
+                      itemBuilder: (context, i) {
+                        final start = i * 3;
+                        final slice = _goods
+                            .skip(start)
+                            .take(3)
+                            .toList();
+                        return Row(
+                          children: [
+                            for (var j = 0; j < slice.length; j++)
+                              Expanded(
+                                child: _ChoiceGoodsCard(slice[j],
+                                    marginRight: j < slice.length - 1),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                //翻页圆点
+                Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: List.generate(pages, (i) {
+                      final cur = i == _page;
+                      return Container(
+                        width: cur ? 12 : 5,
+                        height: 5,
+                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        decoration: BoxDecoration(
+                          color: cur
+                              ? const Color.fromRGBO(252, 54, 74, 1.0)
+                              : Colors.grey[300],
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+              ],
+            );
+          },
+          loading: () => const SizedBox(
+              height: 280,
+              child: Center(child: SheepLoading())),
+          error: (e, s) => _FlashSalePlaceholder(
+              height: 280,
+              icon: Icons.local_offer_outlined,
+              message: '大家都在领加载失败,点击重试',
+              onRetry: () => ref.invalidate(_choiceGoodsProvider)),
+        );
+  }
+}
+
+///大家都在领商品卡:图+券角标+券后价+已领进度条+火热领券中
+class _ChoiceGoodsCard extends StatelessWidget {
+  final Product product;
+  final bool marginRight;
+
+  const _ChoiceGoodsCard(this.product, {this.marginRight = false});
+
+  ///已领张数文案:1万+ 显示 x万+
+  String get _receiveText {
+    final n = product.couponReceiveNum;
+    if (n >= 10000) return '${(n / 10000).toStringAsFixed(0)}万+';
+    return '$n';
+  }
+
+  double get _progress {
+    final total = product.couponTotalNum;
+    if (total <= 0) return 0.3;
+    final v = product.couponReceiveNum / total;
+    return v.clamp(0.35, 1.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        NavigatorUtil.gotoGoodsDetailPage(context, product.id.toString(),
+            newViewPage: true, product: product);
+      },
+      child: Container(
+        margin: EdgeInsets.only(right: marginRight ? 8 : 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            //商品图 + 券角标
+            Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    height: 118,
+                    width: double.infinity,
+                    child: SimpleImage(
+                      url: MImageUtils.magesProcessor(product.mainPic),
+                      radius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+                if (product.couponPrice > 0)
+                  Positioned(
+                    left: 6,
+                    bottom: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color.fromRGBO(252, 54, 74, 1.0),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                          '${product.couponPrice.toStringAsFixed(0)}元券',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            //券后价
+            Text.rich(
+              TextSpan(children: [
+                const TextSpan(
+                    text: '¥',
+                    style: TextStyle(
+                        fontSize: _kHomePriceSymbolFontSize,
+                        color: Color.fromRGBO(252, 54, 74, 1.0),
+                        fontWeight: FontWeight.bold)),
+                TextSpan(
+                    text: product.actualPrice.toString(),
+                    style: const TextStyle(
+                        fontSize: _kHomePriceFontSize,
+                        color: Color.fromRGBO(252, 54, 74, 1.0),
+                        fontWeight: FontWeight.bold)),
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 6),
+            //已领进度条
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                height: 16,
+                width: double.infinity,
+                child: Stack(
+                  children: [
+                    Container(
+                        color: const Color(0xFFFFE1E5),
+                        width: double.infinity),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FractionallySizedBox(
+                        widthFactor: _progress,
+                        child: Container(
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(colors: [
+                              Color(0xFFFE2B4B),
+                              Color(0xFFFF515F),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: LayoutBuilder(
+                        builder: (_, cons) => Stack(
+                          children: [
+                            //浅底部分:红字(与白字同起点,重叠在红条内时被白字层盖住)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Text('已领$_receiveText张券',
+                                    style: const TextStyle(
+                                        color: Color(0xFFE02942),
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w500)),
+                              ),
+                            ),
+                            //红条部分:白字,从左侧起(按进度裁剪)
+                            ClipRect(
+                              clipper: _LeftFractionClipper(_progress),
+                              child: SizedBox(
+                                width: cons.maxWidth,
+                                height: cons.maxHeight,
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: Text('已领$_receiveText张券',
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w500)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text('火热领券中',
+                style: TextStyle(
+                    fontSize: 10, color: Colors.grey[500])),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+///按左侧百分比裁剪(用于红条内文字与底色文字分层)
+class _LeftFractionClipper extends CustomClipper<Rect> {
+  final double fraction;
+
+  const _LeftFractionClipper(this.fraction);
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, 0, size.width * fraction.clamp(0.0, 1.0), size.height);
+
+  @override
+  bool shouldReclip(covariant _LeftFractionClipper oldClipper) =>
+      oldClipper.fraction != fraction;
+}
+
+
+///天猫超市优惠攻略板块:banner + 天猫超市商品横向流
+///数据源:大淘客商品列表接口 tchaoshi=1(1-天猫超市商品),按月销排序,
+///商品每次进首页/下拉刷新都重新拉取,自动跟随大淘客官方数据更新
+final _chaoshiGoodsProvider =
+    FutureProvider.autoDispose<List<Product>>((ref) async {
+  ref.watch(_homeRefreshTick);
+  return MyNewApiBySimpleGoodsList('/tkapi/api/v1/dtk/apis/goods')
+      .request(const RequestParams(showDefaultLoading: false, data: {
+    'tchaoshi': '1',
+    'sort': '2',
+    'pageId': '1',
+    'pageSize': '30',
+  }));
+});
+
+class ChaoshiSection extends ConsumerWidget {
+  const ChaoshiSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(_homeRefreshTick);
+    return ref.watch(_chaoshiGoodsProvider).when(
+          //刷新期间保留旧数据展示,不闪回加载态
+          skipLoadingOnRefresh: true,
+          data: (goods) {
+            if (goods.isEmpty) return const SizedBox.shrink();
+            final list = goods.take(20).toList();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                //标题行:纯文字「天猫超市优惠攻略」(替代原 banner 图片,样式与其它板块标题一致)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text('天猫超市优惠攻略',
+                      style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: context.isDarkModel
+                              ? Colors.white
+                              : const Color(0xFF333333))),
+                ),
+                const SizedBox(height: 8),
+                //天猫超市商品横向流(爆款好货按月销排序)
+                SizedBox(
+                  height: 186,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.zero,
+                    itemCount: list.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (context, i) => _ChaoshiGoodsCard(list[i]),
+                  ),
+                ),
+              ],
+            );
+          },
+          loading: () => const SizedBox.shrink(),
+          error: (e, _) => const SizedBox.shrink(),
+        );
+  }
+}
+
+///天猫超市商品卡(横向流内的小卡)
+class _ChaoshiGoodsCard extends StatelessWidget {
+  final Product product;
+
+  const _ChaoshiGoodsCard(this.product);
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => NavigatorUtil.gotoGoodsDetailPage(
+          context, product.id.toString(),
+          newViewPage: true, product: product),
+      child: Container(
+        width: 108,
+        decoration: BoxDecoration(
+          color: context.isDarkModel ? const Color(0xFF2A2A2A) : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        padding: const EdgeInsets.all(6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            //商品图 + 右上角天猫超市标
+            Stack(children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: ExtendedImage.network(
+                  product.mainPic,
+                  width: 96,
+                  height: 96,
+                  fit: BoxFit.cover,
+                  cache: true,
+                ),
+              ),
+              Positioned(
+                right: 0,
+                top: 0,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFE02020),
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(0),
+                      topRight: Radius.circular(8),
+                      bottomLeft: Radius.circular(8),
+                    ),
+                  ),
+                  child: const Text('猫超',
+                      style: TextStyle(
+                          fontSize: 9,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 4),
+            //两行标题
+            Expanded(
+              child: Text(product.dtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 11,
+                      height: 1.2,
+                      color: context.isDarkModel
+                          ? Colors.white
+                          : const Color(0xFF333333))),
+            ),
+            const SizedBox(height: 2),
+            //券后价(红色) + 券标签
+            Row(children: [
+              Expanded(
+                child: Text.rich(TextSpan(children: [
+                  const TextSpan(
+                      text: '¥',
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFFE02020),
+                          fontWeight: FontWeight.w700)),
+                  TextSpan(
+                      text: product.actualPrice.toString(),
+                      style: const TextStyle(
+                          fontSize: 14,
+                          color: Color(0xFFE02020),
+                          fontWeight: FontWeight.w700)),
+                ])),
+              ),
+              if (product.couponPrice > 0)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: const Color(0xFFE02020)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text('券${product.couponPrice.toInt()}元',
+                      style: const TextStyle(
+                          fontSize: 9, color: Color(0xFFE02020))),
+                ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,40 @@
+part of '../../index.dart';
+
+// 倒计时组件
+class DaojishiComp extends StatelessWidget {
+  const DaojishiComp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Daojishi(
+      //与线上 /crazyrobbery 一致:10分钟一轮(09/19/29/39/49/59 由窗口换算)
+      times: const [10, 20, 30, 40, 50, 60],
+      builderTurn: (int m, int s) {
+        return Center(
+          child: Container(
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+            decoration: BoxDecoration(color: Colors.red.shade500, borderRadius: BorderRadius.circular(50)),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.lock_clock,
+                  color: Colors.white,
+                  size: 15,
+                ),
+                const SizedBox(
+                  width: 2,
+                ),
+                Text(
+                  '距离下次排名更新还有 $m 分 $s 秒',
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                )
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

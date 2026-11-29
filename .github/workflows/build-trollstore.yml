@@ -1,0 +1,100 @@
+name: Build TrollStore IPA
+
+# 好物安利 - 巨魔版(TrollStore) IPA 云构建
+# 触发:手动点击 Actions → Build TrollStore IPA → Run workflow
+# 产出:构建完成后在 Actions 运行页底部 Artifacts 下载 trollstore-ipa
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15-intel          # Intel 云 Mac(当前有效标签;macos-13/14 已被 GitHub 移除)
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter 3.47.2
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.2'
+          cache: true
+
+      - name: Flutter pub get
+        # 所有 git 依赖已随仓库以 third_party/ 本地路径提供,无需境外拉取
+        working-directory: flutter_simple_shop
+        run: flutter pub get
+
+      - name: Install CocoaPods deps
+        working-directory: flutter_simple_shop/ios
+        run: pod install --repo-update
+
+      - name: Patch plugins for older Xcode SDK
+        # 部分插件用了 iOS 26 新 API,云端 Xcode SDK 偏旧不认识 -> 编译失败.
+        # 巨魔版设备(iOS 14-16)根本走不到这些分支,统一禁用即可,不影响功能.
+        run: |
+          set -e
+          echo "=== 探查 pub-cache 插件目录 ==="
+          find "$HOME/.pub-cache" -maxdepth 5 -type d \( -name "device_info_plus-*" -o -name "connectivity_plus-*" \) 2>/dev/null | head -20
+          # 1) device_info_plus: isiOSAppOnVision (ObjC selector)
+          grep -rl "isiOSAppOnVision" "$HOME/.pub-cache" --include="*.m" 2>/dev/null | while read -r f; do
+            echo "patching objc: $f"
+            sed -i '' 's|isiOSAppOnVision = \[NSNumber numberWithBool:\[info isiOSAppOnVision\]\];|isiOSAppOnVision = [NSNumber numberWithBool:NO];|' "$f"
+          done
+          # 2) connectivity_plus: path.isUltraConstrained (Swift, iOS 26)
+          grep -rl "isUltraConstrained" "$HOME/.pub-cache" --include="*.swift" 2>/dev/null | while read -r f; do
+            echo "patching swift: $f"
+            sed -i '' 's|if #available(iOS 26.0, \*), path.isUltraConstrained {|if false {|' "$f"
+            sed -i '' 's|if #available(macOS 26.0, \*), path.isUltraConstrained {|if false {|' "$f"
+          done
+          # 3) keyboard_actions 4.2.0: config.isFocused 是 bool?,Dart 3 严格空安全报错
+          grep -rl "if (config.isFocused)" "$HOME/.pub-cache" --include="*.dart" 2>/dev/null | while read -r f; do
+            echo "patching dart: $f"
+            sed -i '' 's|if (config.isFocused) {|if (config.isFocused ?? false) {|' "$f"
+          done
+          echo "=== 残留检查(应为空) ==="
+          grep -rn "isUltraConstrained\|\[info isiOSAppOnVision\]\|if (config.isFocused)" "$HOME/.pub-cache" --include="*.m" --include="*.swift" --include="*.dart" 2>/dev/null | head || true
+          echo "patch done"
+
+      - name: Build unsigned archive
+        # Flutter 3.47 的 build ipa --no-codesign 只产出 .xcarchive(不出 IPA),
+        # 里面含完整 Runner.app,下一步取出手动打包并做巨魔伪签名
+        working-directory: flutter_simple_shop
+        run: flutter build ipa --release --no-codesign
+
+      - name: Install ldid (TrollStore pseudo-sign)
+        run: brew install ldid
+
+      - name: Extract app, pseudo-sign, pack IPA
+        run: |
+          set -e
+          ARCHIVE=$(find flutter_simple_shop/build/ios/archive -name "*.xcarchive" -type d | head -1)
+          echo "Archive: $ARCHIVE"
+          WORK_DIR=$(mktemp -d)
+          mkdir -p "$WORK_DIR/Payload"
+          cp -R "$ARCHIVE/Products/Applications/Runner.app" "$WORK_DIR/Payload/"
+          APP_BIN="$WORK_DIR/Payload/Runner.app/Runner"
+          echo "App binary: $APP_BIN"
+          # 空 entitlement 伪签名,绕过 CoreTrust 校验(TrollStore 原理)
+          ldid -S "$APP_BIN"
+          # Flutter 的动态库/framework 二进制同样需伪签,否则安装后启动崩溃
+          find "$WORK_DIR/Payload/Runner.app/Frameworks" -type f -perm -u+x 2>/dev/null | while IFS= read -r f; do
+            ldid -S "$f" || true
+          done
+          find "$WORK_DIR/Payload/Runner.app/Frameworks" -name "*.dylib" -type f 2>/dev/null | while IFS= read -r f; do
+            ldid -S "$f" || true
+          done
+          cd "$WORK_DIR"
+          zip -q -r -y "$GITHUB_WORKSPACE/trollstore-ipa.ipa" Payload
+          cd "$GITHUB_WORKSPACE"
+          ls -lh trollstore-ipa.ipa
+
+      - name: Upload TrollStore IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: trollstore-ipa
+          path: trollstore-ipa.ipa
+          retention-days: 30

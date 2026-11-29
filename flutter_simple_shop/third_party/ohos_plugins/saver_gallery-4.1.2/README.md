@@ -1,0 +1,280 @@
+# Saver Gallery
+
+[![pub package](https://img.shields.io/pub/v/saver_gallery.svg)](https://pub.dartlang.org/packages/saver_gallery) [![GitHub stars](https://img.shields.io/github/stars/fluttercandies/saver_gallery)](https://github.com/fluttercandies/saver_gallery/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/fluttercandies/saver_gallery)](https://github.com/fluttercandies/saver_gallery/network)
+[![GitHub license](https://img.shields.io/github/license/fluttercandies/saver_gallery)](https://github.com/fluttercandies/saver_gallery/blob/master/LICENSE)
+[![GitHub issues](https://img.shields.io/github/issues/fluttercandies/saver_gallery)](https://github.com/fluttercandies/saver_gallery/issues) <a href="https://qm.qq.com/q/ZyJbSVjfSU">
+![FlutterCandies QQ 群](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Ffluttercandies%2F.github%2Frefs%2Fheads%2Fmain%2Fdata.yml&query=%24.qq_group_number&label=QQ%E7%BE%A4&logo=qq&color=1DACE8)
+
+## Overview
+
+The `saver_gallery` plugin enables you to save images and other media files (such as videos) directly to the Android and iOS gallery. While the `image_picker` plugin allows you to select images from the gallery, it does not support saving them back to the gallery. `saver_gallery` provides this essential functionality, making it easy to save media files in Flutter applications.
+
+> HarmonyOS support is also included starting from version `4.0.0`.
+
+## Features
+
+- Save images of various formats (`png`, `jpg`, `gif`, etc.) to the gallery.
+- Save video and other media files to the gallery.
+- **Batch save multiple images or files at once.**
+- Handle conditional saving with the `skipIfExists` parameter.
+- Compatible with Android, iOS, and HarmonyOS platforms.
+
+---
+
+## Installation
+
+To include `saver_gallery` in your project, add it as a dependency in your `pubspec.yaml` file:
+
+```yaml
+dependencies:
+  saver_gallery: ^4.1.1
+```
+
+---
+
+## Requirements
+
+- Flutter `>=3.19.6`
+- Dart `>=3.3.0 <4.0.0`
+- Android `minSdkVersion 19`
+- iOS `11.0+`
+
+---
+
+## iOS Configuration
+
+If you are targeting iOS, ensure that your project is configured to use Swift. Add the following keys to your `Info.plist` file located at `<project_root>/ios/Runner/Info.plist`:
+
+```xml
+<key>NSPhotoLibraryAddUsageDescription</key>
+<string>We need access to your photo library to save images.</string>
+<key>NSPhotoLibraryUsageDescription</key>
+<string>We need access to your photo library to save images.</string>
+```
+
+**Explanation:**  
+These keys provide descriptions for permission prompts shown to users when your app requests access to their photo library.
+
+---
+
+## Android Configuration
+
+For Android, you need to handle storage permissions to save files to the gallery. Use the [`permission_handler`](https://pub.dev/packages/permission_handler) package to manage permissions.
+
+### Required Permissions
+
+Add the following permissions to your `AndroidManifest.xml` file:
+
+```xml
+<uses-permission
+    android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+    android:maxSdkVersion="28"
+    tools:ignore="ScopedStorage" />
+
+<!-- Required if skipIfExists is set to true on Android 12 and below -->
+<uses-permission
+    android:name="android.permission.READ_EXTERNAL_STORAGE"
+    android:maxSdkVersion="32" />
+
+<!-- Required if skipIfExists is set to true on Android 13+ for the media types you save -->
+<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+<uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+```
+
+If your manifest does not already declare the `tools` namespace, add `xmlns:tools="http://schemas.android.com/tools"` to the root `<manifest>` element.
+
+### Handling Permissions
+
+To handle permissions properly, use the `permission_handler` package. Depending on the Android SDK version, permissions requirements vary. Here's how you can implement permission handling:
+
+```dart
+import 'dart:io';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:device_info_plus/device_info_plus.dart';
+
+enum MediaType {
+  image,
+  video,
+  audio,
+}
+
+Future<bool> checkAndRequestPermissions({
+  required bool skipIfExists,
+  MediaType mediaType = MediaType.image,
+}) async {
+  if (!Platform.isAndroid && !Platform.isIOS) {
+    return false; // Only Android and iOS platforms are supported
+  }
+
+  if (Platform.isAndroid) {
+    final deviceInfo = await DeviceInfoPlugin().androidInfo;
+    final sdkInt = deviceInfo.version.sdkInt;
+
+    if (sdkInt < 29) {
+      return await Permission.storage.request().isGranted;
+    }
+
+    if (!skipIfExists) {
+      return true;
+    }
+
+    if (sdkInt < 33) {
+      return await Permission.storage.request().isGranted;
+    }
+
+    switch (mediaType) {
+      case MediaType.image:
+        return await Permission.photos.request().isGranted;
+      case MediaType.video:
+        return await Permission.videos.request().isGranted;
+      case MediaType.audio:
+        return await Permission.audio.request().isGranted;
+    }
+  } else if (Platform.isIOS) {
+    // iOS permission for saving images to the gallery
+    return skipIfExists
+        ? await Permission.photos.request().isGranted
+        : await Permission.photosAddOnly.request().isGranted;
+  }
+
+  return false; // Unsupported platforms
+}
+```
+
+**Explanation:**
+
+- **For Android:**
+  - **SDK 29+**: Does not require read permission for writing files.
+  - **SDK 33+**: Requires `Permission.photos`, `Permission.videos`, or `Permission.audio` to check if a file exists.
+  - **SDK < 29**: Requires `Permission.storage` for read and write operations.
+
+- **For iOS:**
+  - Uses `Permission.photos` to check if a file exists.
+  - Uses `Permission.photosAddOnly` for saving files without needing full photo library access.
+
+---
+
+## Usage
+
+### Saving an Image
+
+To save an image (e.g., `png`, `jpg`, or `gif`) to the gallery from the internet:
+
+```dart
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
+import 'package:saver_gallery/saver_gallery.dart';
+
+_saveGif() async {
+  var response = await Dio().get(
+    "https://hyjdoc.oss-cn-beijing.aliyuncs.com/hyj-doc-flutter-demo-run.gif",
+    options: Options(responseType: ResponseType.bytes),
+  );
+
+  String imageName = "test_image.gif";
+
+  final result = await SaverGallery.saveImage(
+    Uint8List.fromList(response.data),
+    quality: 60,
+    fileName: imageName,
+    androidRelativePath: "Pictures/appName/images",
+    skipIfExists: false,
+  );
+
+  print(result.toString());
+  _showToast("$result");
+}
+```
+
+**Explanation:**
+
+- `quality`: Set the image quality (0-100) for compressing images. This only applies to `jpg` format.
+- `fileName`: The name of the file being saved.
+- `androidRelativePath`: Relative path in the Android gallery, e.g., `"Pictures/appName/images"`.
+- `skipIfExists`: If `true`, skips saving the image if it already exists in the specified path.
+
+---
+
+### Saving a File (e.g., Video)
+
+To save other types of files (e.g., videos) to the gallery:
+
+```dart
+import 'package:path_provider/path_provider.dart';
+import 'package:dio/dio.dart';
+import 'package:saver_gallery/saver_gallery.dart';
+
+_saveVideo() async {
+  var tempDir = await getTemporaryDirectory();
+  String videoPath = "${tempDir.path}/sample_video.mp4";
+
+  await Dio().download(
+    "http://clips.vorwaerts-gmbh.de/big_buck_bunny.mp4",
+    videoPath,
+  );
+
+  final result = await SaverGallery.saveFile(
+    filePath: videoPath,
+    skipIfExists: true,
+    fileName: 'sample_video.mp4',
+    androidRelativePath: "Movies",
+  );
+
+  print(result);
+}
+```
+
+**Explanation:**
+
+- `filePath`: Path to the file being saved.
+- `skipIfExists`: If `true`, skips saving the file if it already exists.
+- `fileName`: Desired name of the file in the gallery.
+- `androidRelativePath`: Relative path in the Android gallery, e.g., `"Movies"`.
+
+---
+
+### Batch Saving
+
+Save multiple images or files at once:
+
+```dart
+import 'package:saver_gallery/saver_gallery.dart';
+
+// Batch save images
+_saveBatchImages() async {
+  final images = [
+    SaveImageData(bytes: imageBytes1, fileName: 'image1.jpg'),
+    SaveImageData(bytes: imageBytes2, fileName: 'image2.png'),
+  ];
+  
+  final result = await SaverGallery.saveImages(images, skipIfExists: false);
+  print(result);
+}
+
+// Batch save files
+_saveBatchFiles() async {
+  final files = [
+    SaveFileData(filePath: '/path/to/file1.mp4', fileName: 'video1.mp4'),
+    SaveFileData(filePath: '/path/to/file2.mp4', fileName: 'video2.mp4'),
+  ];
+  
+  final result = await SaverGallery.saveFiles(files, skipIfExists: false);
+  print(result);
+}
+```
+
+---
+
+## Additional Information
+
+For more advanced usage and detailed API documentation, refer to the [official documentation](https://pub.dev/packages/saver_gallery).
+
+---
+
+## License
+
+This project is licensed under the MIT License. For more details, see the [LICENSE](https://choosealicense.com/licenses/mit/) file.
+
+---

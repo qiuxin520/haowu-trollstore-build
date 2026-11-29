@@ -1,0 +1,33 @@
+part of '../index.dart';
+
+// 首页滑动置顶一
+class IndexFlexdHeaderWidget extends SliverPersistentHeaderDelegate {
+  final List<Widget>? child;
+  final Color? color;
+
+  IndexFlexdHeaderWidget({this.child, this.color});
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 1000),
+      color: color,
+      child: SingleChildScrollView(
+        child: Column(
+          children: child!,
+        ),
+      ),
+    );
+  }
+
+  @override
+  double get maxExtent => kToolbarHeight + kHomeCateTabHeight + 12;
+
+  @override
+  double get minExtent => kToolbarHeight + kHomeCateTabHeight + 12;
+
+  @override
+  bool shouldRebuild(SliverPersistentHeaderDelegate oldDelegate) {
+    return true;
+  }
+}
