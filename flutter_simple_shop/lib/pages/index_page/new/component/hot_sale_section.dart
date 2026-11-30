@@ -14,8 +14,10 @@ const double _kHomePriceSymbolFontSize = 12;
 
 ///首页线报公告条(对接底栏"优惠线报"同源数据:好单库v3实时线报):
 ///左侧红色"线报"标签+轮换真实线报文案,点击跳转底栏优惠线报页
+///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉、不闪小羊;
+///数据靠下拉刷新(_homeRefreshTick)和回前台刷新更新。
 final _xianbaoBarItemsProvider =
-    FutureProvider.autoDispose<List<HdkXianbaoItem>>((ref) async {
+    FutureProvider<List<HdkXianbaoItem>>((ref) async {
   ref.watch(_homeRefreshTick);
   //线报接口偶发限流,失败自动重试,最终仍失败则回退内置文案
   for (var attempt = 0; attempt < 3; attempt++) {
@@ -178,8 +180,10 @@ final _flashSaleTick = StreamProvider.autoDispose<int>((ref) async* {
 
 ///限时秒杀(咚咚抢):场次倒计时+横向大图商品卡,数据来自大淘客整点抢购
 ///接口偶发限流/超时,失败自动重试一次
+///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉、不闪小羊;
+///数据靠 5 分钟刻度(_flashSaleTick)刷新。
 final _flashSaleProvider =
-    FutureProvider.autoDispose<MyDdqData>((ref) async {
+    FutureProvider<MyDdqData>((ref) async {
   //只按5分钟刻度刷新数据,不再随首页重建/详情页返回实时重拉
   ref.watch(_flashSaleTick);
   try {
@@ -583,8 +587,10 @@ class _FlashSaleGoodsItem extends StatelessWidget {
 
 ///全网热销榜:与参考站 wap 同源同参 get-ranking-list(rankType=1 = 2小时实时榜)
 ///参考站 initBrandProduct(): getRankingList({rankType:1,pageId:1,pageSize:2})
-///前端每 60 秒自动重拉,后端 /top 缓存已缩短到 30 秒,两侧都跟网站一样实时变化
-final _hotSaleProvider = FutureProvider.autoDispose<List<Product>>((ref) async {
+///前端每 5 分钟自动重拉,后端 /top 缓存 30 秒;定时拉一次即可保持数据新鲜、减少请求
+///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉、不闪小羊;
+///数据靠 5 分钟定时器 + 下拉刷新更新。
+final _hotSaleProvider = FutureProvider<List<Product>>((ref) async {
   ref.watch(_homeRefreshTick);
   Future<List<Product>> fetch() => MyNewApiByTopGoods().request(const RequestParams(
       showDefaultLoading: false,
@@ -612,8 +618,8 @@ class _HotSaleSectionState extends ConsumerState<HotSaleSection> {
   @override
   void initState() {
     super.initState();
-    //与参考站一样实时更新:每 60 秒重新拉取 2 小时实时榜(后端缓存 30 秒)
-    _refreshTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+    //每 5 分钟重新拉取 2 小时实时榜(和秒杀/大家都在领节奏一致,减少后台请求)
+    _refreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
       if (mounted) ref.invalidate(_hotSaleProvider);
     });
   }
@@ -888,8 +894,10 @@ class _HotSaleGoodsItem extends StatelessWidget {
 ///数据源与参考站 wap(xszaa.yhzu.cn/index.php?r=index/wap)完全一致:
 ///cmsopenapi /api/goods/search?choice=1&brand=1&activityGroup=1,3,4,6,11&version=v1.0.0
 ///后端 /ffquan-search 代理自动注入 site_id/token 并续期,所以数字/商品与网站同源
+///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉、不闪小羊;
+///数据靠 5 分钟定时器 + 下拉刷新更新。
 final _choiceGoodsProvider =
-    FutureProvider.autoDispose<List<Product>>((ref) async {
+    FutureProvider<List<Product>>((ref) async {
   ref.watch(_homeRefreshTick);
   Future<List<Product>> fetch() => MyNewApiBySimpleGoodsList(
           '/tkapi/api/v1/dtk/apis/ffquan-search')
@@ -902,11 +910,16 @@ final _choiceGoodsProvider =
         'version': 'v1.0.0',
       }));
   try {
-    return await fetch();
+    //上游偶发卡顿时后端要重试多次,前端加超时兜底,避免「大家都在领」永久转小羊
+    return await fetch().timeout(const Duration(seconds: 12));
   } catch (_) {
-    //偶发限流自动重试一次
+    //偶发限流自动重试一次(同样带超时)
     await Future.delayed(const Duration(milliseconds: 600));
-    return await fetch();
+    try {
+      return await fetch().timeout(const Duration(seconds: 12));
+    } catch (_) {
+      return const <Product>[];
+    }
   }
 });
 
@@ -936,8 +949,8 @@ class _ChoiceGoodsSectionState extends ConsumerState<ChoiceGoodsSection> {
         setState(() => _msgIndex = (_msgIndex + 1) % _goods.length);
       }
     });
-    //数据定时刷新:每60秒重新拉取,让"今日实时领券数"和商品/已领进度跟着动起来
-    _refreshTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+    //数据定时刷新:每 5 分钟重新拉取(和秒杀/热销榜节奏一致,减少后台请求)
+    _refreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
       if (mounted) ref.invalidate(_choiceGoodsProvider);
     });
   }
@@ -1327,8 +1340,10 @@ class _LeftFractionClipper extends CustomClipper<Rect> {
 ///天猫超市优惠攻略板块:banner + 天猫超市商品横向流
 ///数据源:大淘客商品列表接口 tchaoshi=1(1-天猫超市商品),按月销排序,
 ///商品每次进首页/下拉刷新都重新拉取,自动跟随大淘客官方数据更新
+///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉、不闪小羊;
+///数据靠下拉刷新(_homeRefreshTick)更新。
 final _chaoshiGoodsProvider =
-    FutureProvider.autoDispose<List<Product>>((ref) async {
+    FutureProvider<List<Product>>((ref) async {
   ref.watch(_homeRefreshTick);
   return MyNewApiBySimpleGoodsList('/tkapi/api/v1/dtk/apis/goods')
       .request(const RequestParams(showDefaultLoading: false, data: {

@@ -1,10 +1,50 @@
 part of 'part.dart';
 
+/// CMS 素材 CDN 地址(国内可访问的 jsDelivr Fastly 节点)。
+/// 后端接口直连仅 0.1s,但本地->美国服务器跨境链路实测 4~7s;
+/// 素材同步到 GitHub 仓库后走国内 CDN 边缘节点约 0.3s,首次进首页不再慢。
+/// 同步脚本:tools/sync-cms-cdn.py
+const kCmsBannersCdnUrl =
+    'https://fastly.jsdelivr.net/gh/qiuxin520/haowu-anli@main/cms/banners.json';
+const kCmsTilesCdnUrl =
+    'https://fastly.jsdelivr.net/gh/qiuxin520/haowu-anli@main/cms/tiles.json';
+
+/// 从 CDN 拉一份原始 CMS JSON(完整后端响应),转成 DartTypeModel。
+/// 失败返回 null,由调用方回退官方接口。
+Future<DartTypeModel?> _fetchCmsModelFromCdn(String url) async {
+  try {
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 6),
+      receiveTimeout: const Duration(seconds: 6),
+    ));
+    final resp = await dio.get<String>(url,
+        options: Options(responseType: ResponseType.plain));
+    final data = resp.data;
+    if (data == null || data.isEmpty) return null;
+    final decoded = jsonDecode(data);
+    if (decoded is! Map<String, dynamic>) return null;
+    return DartTypeModel.createFrom(decoded);
+  } catch (_) {
+    return null;
+  }
+}
+
 ///好单库CMS首页轮播(官方 banners 素材,来自 /api/hdk/cms-banners)
 ///服务端已解析真实跳转:openType=gather(原生选品页)/subject(原生专题页)/
 ///taobao(自家PID淘宝链接)/douyin(抖音zlink+口令)/url(京东直链)/web(兜底参考站)。
 class MyHdkCmsBannersApi extends MyBaseApi<List<AppCarouselItem>> {
   MyHdkCmsBannersApi() : super('/api/hdk/cms-banners');
+
+  /// CDN 优先:国内边缘节点 0.3s 拿到 JSON;失败/空则回退官方接口。
+  Future<List<AppCarouselItem>> requestCdnFirst(
+      [RequestParams options = const RequestParams()]) async {
+    final model = await _fetchCmsModelFromCdn(kCmsBannersCdnUrl);
+    if (model != null) {
+      final list = covertToModel(model, options);
+      if (list.isNotEmpty) return list;
+    }
+    return request(options);
+  }
 
   @override
   List<AppCarouselItem> covertToModel(DartTypeModel data, RequestParams param) {
@@ -219,6 +259,17 @@ class MyHdkSubjectItemsApi extends MyBaseApi<GatherItemsResult> {
 ///服务端已解析真实跳转目标,映射逻辑与 banners 统一(_mapCmsItem)。
 class MyHdkCmsTilesApi extends MyBaseApi<List<AppCarouselItem>> {
   MyHdkCmsTilesApi() : super('/api/hdk/cms-tiles');
+
+  /// CDN 优先,同 MyHdkCmsBannersApi.requestCdnFirst。
+  Future<List<AppCarouselItem>> requestCdnFirst(
+      [RequestParams options = const RequestParams()]) async {
+    final model = await _fetchCmsModelFromCdn(kCmsTilesCdnUrl);
+    if (model != null) {
+      final list = covertToModel(model, options);
+      if (list.isNotEmpty) return list;
+    }
+    return request(options);
+  }
 
   @override
   List<AppCarouselItem> covertToModel(DartTypeModel data, RequestParams param) {

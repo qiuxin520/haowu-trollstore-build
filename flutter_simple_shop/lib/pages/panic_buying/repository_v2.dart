@@ -1,6 +1,7 @@
 import 'package:dd_js_util/model/models.dart';
 import 'package:loading_more_list_fast/loading_more_list_fast.dart';
 
+import '../../api/new/part.dart';
 import '../../freezed/anking_list_param.dart';
 import '../../modals/dd/product.dart';
 
@@ -12,25 +13,31 @@ class RankingListRepository extends LoadingModel<Product> {
 
   RankingListRepository(this.params);
 
-  final bool _hasmore = true;
+  int _page = 1;
+  bool _hasmore = true;
 
   @override
   Future<bool> loadData([bool isLoadMoreAction = false]) async {
-    // try {
-    //   final r = await kApi.getTopProducts(
-    //       param: TopParam(
-    //           rankType: params.rank,
-    //           cid: params.cid,
-    //           pageId: '$_page',
-    //           pageSize: '20'),
-    //       requestParamsBuilder: requestParamsBuilder);
-    //   _hasmore = r.isNotEmpty;
-    //   _page++;
-    //   addAll(r);
-    // } catch (e) {
-    //   return false;
-    // }
-    return true;
+    // 复用大淘客榜单接口(实时榜 rank=1 / 全天榜 rank=2,可按一级分类 cid 过滤)
+    try {
+      final r = await MyNewApiByTopGoods().request(RequestParams(
+        showDefaultLoading: false,
+        data: {
+          'rankType': params.rank,
+          if (params.cid.isNotEmpty) 'cid': params.cid,
+          'pageId': '$_page',
+          'pageSize': '20',
+        },
+      ));
+      _hasmore = r.isNotEmpty;
+      if (r.isNotEmpty) {
+        addAll(r);
+        _page++;
+      }
+      return !_hasmore;
+    } catch (_) {
+      return false;
+    }
   }
 
   RequestParams requestParamsBuilder(RequestParams requestParams) {

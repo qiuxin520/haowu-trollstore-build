@@ -16,8 +16,14 @@ class TbParseContentResult {
   ///到手价
   final double actualPrice;
 
-  ///券后价
+  ///券后价(到手价):大淘客单品详情的 actualPrice
   final double couponPrice;
+
+  ///优惠券面额(如"券30元"),来自单品详情 couponPrice;与券后价不是一回事
+  final double couponAmount;
+
+  ///优惠券使用门槛(如"49"表示满49可用)
+  final String couponCondition;
 
   ///优惠券链接
   final String couponLink;
@@ -54,6 +60,8 @@ class TbParseContentResult {
     this.pic = '',
     this.actualPrice = 0,
     this.couponPrice = 0,
+    this.couponAmount = 0,
+    this.couponCondition = '',
     this.couponLink = '',
     this.shortUrl = '',
     this.itemLink = '',
@@ -108,6 +116,44 @@ class TbParseContentResult {
         originalPrice: originalPrice,
       );
 
+  ///用大淘客「单品详情」补全价格:parse-content 只给商品id,券后价/原价/
+  ///券面额/月销/店铺都要靠详情接口按同一个加密 goodsId 查。
+  ///失败时调用方直接吞掉异常,保留解析结果原样,不影响弹商品卡。
+  TbParseContentResult mergeDetail(Map<String, dynamic> d) {
+    String str(String key) => (d[key] ?? '').toString().trim();
+    double num(String key) => double.tryParse(str(key)) ?? 0;
+
+    final detailActual = num('actualPrice');
+    final detailOriginal = num('originalPrice');
+    final detailCouponAmount = num('couponPrice'); //详情里的 couponPrice 是券面额
+    final detailTitle = str('dtitle').isNotEmpty ? str('dtitle') : str('title');
+    final detailPic = str('mainPic');
+
+    return TbParseContentResult(
+      goodsId: goodsId,
+      title: detailTitle.isNotEmpty ? detailTitle : title,
+      pic: detailPic.isNotEmpty ? detailPic : pic,
+      actualPrice: detailActual > 0 ? detailActual : actualPrice,
+      //券后价与到手价同源,兼容弹窗/详情页以 couponPrice 判断券后价的逻辑
+      couponPrice: detailActual > 0 ? detailActual : couponPrice,
+      couponAmount:
+          detailCouponAmount > 0 ? detailCouponAmount : couponAmount,
+      couponCondition: str('couponConditions').isNotEmpty
+          ? str('couponConditions')
+          : couponCondition,
+      couponLink: couponLink,
+      shortUrl: shortUrl,
+      //详情接口的 itemLink 与解析结果的 id 编码不同,保留已验证可用的原链接
+      itemLink: itemLink,
+      originUrl: originUrl,
+      superCouponLink: superCouponLink,
+      tkl: tkl,
+      originalPrice: detailOriginal > 0 ? detailOriginal : originalPrice,
+      shopName: str('shopName').isNotEmpty ? str('shopName') : shopName,
+      monthSales: str('monthSales').isNotEmpty ? str('monthSales') : monthSales,
+    );
+  }
+
   factory TbParseContentResult.fromJson(Map<String, dynamic> json) {
     //上游字段命名偶有变动,多备几个候选键兜底
     String pick(List<String> keys) {
@@ -152,6 +198,8 @@ class TbParseContentResult {
       pic: picRaw,
       actualPrice: parsedActual > 0 ? parsedActual : priceFromUrl,
       couponPrice: numOf(['couponPrice', 'coupon_price']),
+      couponAmount: numOf(['couponAmount', 'coupon_amount', 'couponMoney']),
+      couponCondition: pick(['couponConditions', 'coupon_condition']),
       couponLink: pick([
         'couponLink',
         'coupon_link',
@@ -200,5 +248,23 @@ class MyNewApiByTbParseContent extends MyBaseApi<TbParseContentResult> {
       return TbParseContentResult.fromJson(Map<String, dynamic>.from(raw));
     }
     throw const BaseApiException.businessException(message: '未识别到淘系内容');
+  }
+}
+
+///大淘客「单品详情」:淘口令解析只给商品id,没有价格。
+///用同一个加密 goodsId 查券后价(actualPrice)、原价、券面额、销量、店铺名,
+///弹窗才能直接显示商品和券后价,不必先跳详情再等一次接口。
+class MyNewApiByTbDetail extends MyBaseApi<Map<String, dynamic>> {
+  MyNewApiByTbDetail() : super('/tkapi/api/v1/dtk/apis/detail');
+
+  @override
+  Map<String, dynamic> covertToModel(DartTypeModel data, RequestParams param) {
+    var raw = jsonFieldOf(data, 'data');
+    //兼容服务端把上游原文当字符串塞进 data 的形态
+    if (raw is String && raw.isNotEmpty) {
+      raw = jsonDecode(raw);
+    }
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    throw const BaseApiException.businessException(message: '商品详情为空');
   }
 }

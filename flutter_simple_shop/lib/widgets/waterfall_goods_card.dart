@@ -2,15 +2,36 @@ part of 'index.dart';
 
 // 瀑布流商品卡片（参考站 wap 同款紧凑卡片，对齐截图图2）
 // 商品图 → [绿色店铺标]单行标题 → 券后¥价(红大字)+划线原价 → 已售X
-class WaterfallGoodsCard extends StatelessWidget {
+class WaterfallGoodsCard extends ConsumerWidget {
   final Product product;
+
   /// 自定义点击行为(不传则走默认:用大淘客数字id进详情接口)
   final VoidCallback? onTap;
 
-  const WaterfallGoodsCard(this.product, {super.key, this.onTap});
+  ///手动指定的线报到手价；不传时自动按商品匹配全局线报池。
+  final double? xianbaoPrice;
+
+  const WaterfallGoodsCard(this.product,
+      {super.key, this.onTap, this.xianbaoPrice});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    //APP 内所有用到这张卡的地方都自动显示线报价格（首页/分类/详情推荐/收藏等）。
+    final effectiveXianbaoPrice = xianbaoPrice ??
+        (() {
+          final entries = ref.watch(homeXianbaoPriceEntriesProvider).maybeWhen(
+                data: (v) => v,
+                orElse: () => const <XianbaoPriceEntry>[],
+              );
+          final xb = matchXianbaoPrice(product, entries);
+          if (xb == null) return null;
+          final p = pickClosestXianbaoPrice(xb.prices, product.originalPrice);
+          return p > 0 ? p : null;
+        })();
+    final hasXianbaoPrice =
+        effectiveXianbaoPrice != null && effectiveXianbaoPrice > 0;
+    final displayPrice =
+        hasXianbaoPrice ? effectiveXianbaoPrice : product.actualPrice;
     return GestureDetector(
       onTap: onTap ??
           () {
@@ -21,8 +42,7 @@ class WaterfallGoodsCard extends StatelessWidget {
             );
           },
       child: Card(
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         child: Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Column(
@@ -70,9 +90,11 @@ class WaterfallGoodsCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.baseline,
                     textBaseline: TextBaseline.alphabetic,
                     children: [
-                      const Text('券后',
-                          style: TextStyle(
-                              fontSize: 11, color: Color(0xFF666666))),
+                      Text(
+                        hasXianbaoPrice ? '线报' : '券后',
+                        style: const TextStyle(
+                            fontSize: 11, color: Color(0xFF666666)),
+                      ),
                       const SizedBox(width: 2),
                       const Text('¥',
                           style: TextStyle(
@@ -80,7 +102,7 @@ class WaterfallGoodsCard extends StatelessWidget {
                               fontSize: 14,
                               fontWeight: FontWeight.bold)),
                       Text(
-                        _fmtPrice(product.actualPrice),
+                        _fmtPrice(displayPrice),
                         style: const TextStyle(
                             color: Color(0xFFFF2B22),
                             fontSize: 20,

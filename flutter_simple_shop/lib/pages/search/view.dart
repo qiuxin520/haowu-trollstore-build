@@ -21,6 +21,9 @@ class SearchPageState extends ConsumerState<SearchPage> {
 
   /// 热词列表(复用原 MySearchKeyWordApi)
   List<String> _hotKeys = const [];
+  /// 搜索联想词(输入时实时拉取,空/未聚焦时不显示)
+  List<String> _suggestions = const [];
+  Timer? _suggestDebounce;
   /// 当前平台 tab(0=综合,空过滤)
   int _activePlatform = 0;
 
@@ -60,20 +63,45 @@ class SearchPageState extends ConsumerState<SearchPage> {
   @override
   void dispose() {
     _detectDebounce?.cancel();
+    _suggestDebounce?.cancel();
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
   }
 
   ///Web 端无法静默读剪贴板:用户把淘口令粘贴/输入到搜索框时自动识别弹商品卡片
+  ///同时按输入词拉取联想词(防抖),淘口令/链接不拉联想。
   void _onInputChanged(String value) {
     _detectDebounce?.cancel();
+    _suggestDebounce?.cancel();
     final text = value.trim();
-    if (text.isEmpty || !ClipboardRecognizer.looksLikeTaobaoContent(text)) {
+    //淘口令/链接:只做识别,不拉联想
+    if (ClipboardRecognizer.looksLikeTaobaoContent(text)) {
+      if (mounted && _suggestions.isNotEmpty) setState(() => _suggestions = const []);
+      if (text.isEmpty) return;
+      _detectDebounce = Timer(const Duration(milliseconds: 600), () {
+        if (mounted) ClipboardRecognizer.detectFromText(context, text);
+      });
       return;
     }
-    _detectDebounce = Timer(const Duration(milliseconds: 600), () {
-      if (mounted) ClipboardRecognizer.detectFromText(context, text);
+    //普通关键词:防抖拉联想词
+    if (text.isEmpty) {
+      if (mounted && _suggestions.isNotEmpty) setState(() => _suggestions = const []);
+      return;
+    }
+    _suggestDebounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final list = await MySearchSuggestionApi().request(R(
+          showDefaultLoading: false,
+          showErrorMsg: false,
+          data: {'keyword': text},
+        ));
+        if (mounted && _controller.text.trim() == text) {
+          setState(() => _suggestions = list.take(10).toList());
+        }
+      } catch (_) {
+        //联想失败:静默,不影响搜索
+      }
     });
   }
 
@@ -126,6 +154,44 @@ class SearchPageState extends ConsumerState<SearchPage> {
                       autoFocus: true,
                       hint: '输入或者粘贴关键词 支持淘宝天猫京东拼多多',
                     ),
+                    //联想词下拉(有输入+联想词时显示,覆盖在内容区上方)
+                    if (_suggestions.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(12, 2, 12, 0),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: _suggestions
+                              .map((w) => InkWell(
+                                    onTap: () {
+                                      _controller.text = w;
+                                      _doSearch(w);
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 14, vertical: 11),
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.search,
+                                              size: 15,
+                                              color: Color(0xFFAAAAAA)),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Text(w,
+                                                style: const TextStyle(
+                                                    fontSize: 14,
+                                                    color: Color(0xFF333333))),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ))
+                              .toList(),
+                        ),
+                      ),
                     //内容区(橙红圆角底)
                     Container(
                       margin: const EdgeInsets.fromLTRB(10, 6, 10, 0),

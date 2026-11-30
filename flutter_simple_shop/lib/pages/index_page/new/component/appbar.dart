@@ -92,6 +92,9 @@ class MobileAppbar extends View implements PreferredSizeWidget {
       builder: (context, snapshot) {
         final config = snapshot.data ?? MyNewApiByAppLogo.fallback;
         final custom = config.headerColorValue;
+        //浅色头部(如后台配 #F6F6F6)时,Logo/分类/引导条文字改深色,否则白字看不清。
+        final onLight = config.isLightHeader;
+        final fg = onLight ? const Color(0xFF333333) : Colors.white;
         final colors = custom != null
             ? [
                 custom,
@@ -113,9 +116,9 @@ class MobileAppbar extends View implements PreferredSizeWidget {
             backgroundColor: Colors.transparent,
             elevation: 0,
             leadingWidth: 58,
-            leading: const Padding(
-              padding: EdgeInsets.only(left: 8),
-              child: Center(child: Logo(color: Colors.white)),
+            leading: Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Center(child: Logo(color: fg)),
             ),
             title: Container(
               height: 36,
@@ -129,8 +132,8 @@ class MobileAppbar extends View implements PreferredSizeWidget {
                   const SizedBox(width: 6),
                   Text(
                     '输入或者粘贴关键词 支持淘宝天猫京东拼多多',
-                    style: context.textTheme.bodyMedium?.copyWith(
-                        color: Colors.grey, fontSize: 12),
+                    style: context.textTheme.bodyMedium
+                        ?.copyWith(color: Colors.grey, fontSize: 12),
                   )
                 ],
               ),
@@ -140,9 +143,11 @@ class MobileAppbar extends View implements PreferredSizeWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SearchGuideBar(),
+                  SearchGuideBar(onLight: onLight),
                   SizedBox(
-                      height: 38, child: IndexHomeBottomTabbar(tabController)),
+                      height: 38,
+                      child: IndexHomeBottomTabbar(tabController,
+                          onLight: onLight)),
                 ],
               ),
             ),
@@ -156,18 +161,24 @@ class MobileAppbar extends View implements PreferredSizeWidget {
 class IndexHomeBottomTabbar extends View {
   final TabController tabController;
 
-  const IndexHomeBottomTabbar(this.tabController, {super.key});
+  ///头部为浅色背景时,分类文字/指示条用深色。
+  final bool onLight;
+
+  const IndexHomeBottomTabbar(this.tabController,
+      {super.key, this.onLight = false});
 
   @override
   Widget renderView(BuildContext context, ApplicationModel appCore) {
+    final base = onLight ? const Color(0xFF333333) : Colors.white;
     return TabBar(
       controller: tabController,
       isScrollable: true,
       tabAlignment: TabAlignment.start,
       dividerHeight: 0,
-      labelColor: Colors.white,
-      unselectedLabelColor: Colors.white.withValues(alpha: 0.75),
-      indicatorColor: Colors.white,
+      labelColor: base,
+      unselectedLabelColor:
+          onLight ? base.withValues(alpha: 0.65) : base.withValues(alpha: 0.75),
+      indicatorColor: base,
       indicatorWeight: 3,
       indicatorSize: TabBarIndicatorSize.label,
       labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
@@ -223,30 +234,34 @@ class CategoryItemLayout extends StatelessWidget {
 ///首页搜索栏下方的「三步查券」引导条(参考大淘客CMS模板)
 ///灰底圆角胶囊: 三步查券 → ①进入淘宝 → ②复制商品标题 → ③粘贴搜索 → 橙色「攻略」
 class SearchGuideBar extends StatelessWidget {
-  const SearchGuideBar({super.key});
+  ///头部为浅色背景时,引导条文字/序号用深色。
+  final bool onLight;
+
+  const SearchGuideBar({super.key, this.onLight = false});
 
   @override
   Widget build(BuildContext context) {
+    final fg = onLight ? const Color(0xFF333333) : Colors.white;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
       child: Container(
         height: 30,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.24),
+          color: onLight
+              ? Colors.black.withValues(alpha: 0.06)
+              : Colors.white.withValues(alpha: 0.24),
           borderRadius: BorderRadius.circular(15),
         ),
         child: Row(
           children: [
-            const Text('三步查券',
+            Text('三步查券',
                 style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold)),
+                    color: fg, fontSize: 12, fontWeight: FontWeight.bold)),
             const SizedBox(width: 6),
-            const _StepTag(no: '1', text: '进入淘宝'),
-            const _StepTag(no: '2', text: '复制商品标题'),
-            const _StepTag(no: '3', text: '粘贴搜索'),
+            _StepTag(no: '1', text: '进入淘宝', onLight: onLight),
+            _StepTag(no: '2', text: '复制商品标题', onLight: onLight),
+            _StepTag(no: '3', text: '粘贴搜索', onLight: onLight),
             const Spacer(),
             GestureDetector(
               onTap: () => _showGuide(context),
@@ -296,8 +311,9 @@ class SearchGuideBar extends StatelessWidget {
 class _StepTag extends StatelessWidget {
   final String no;
   final String text;
+  final bool onLight;
 
-  const _StepTag({required this.no, required this.text});
+  const _StepTag({required this.no, required this.text, this.onLight = false});
 
   @override
   Widget build(BuildContext context) {
@@ -310,21 +326,25 @@ class _StepTag extends StatelessWidget {
             width: 15,
             height: 15,
             alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              color: Colors.white,
+            decoration: BoxDecoration(
+              color: onLight ? const Color(0xFFF5252B) : Colors.white,
               shape: BoxShape.circle,
             ),
             child: Text(
               no,
-              style: const TextStyle(
-                  color: Color.fromRGBO(252, 54, 74, 1.0),
+              style: TextStyle(
+                  color: onLight
+                      ? Colors.white
+                      : const Color.fromRGBO(252, 54, 74, 1.0),
                   fontSize: 10,
                   fontWeight: FontWeight.bold),
             ),
           ),
           const SizedBox(width: 3),
           Text(text,
-              style: const TextStyle(color: Colors.white, fontSize: 12)),
+              style: TextStyle(
+                  color: onLight ? const Color(0xFF333333) : Colors.white,
+                  fontSize: 12)),
         ],
       ),
     );

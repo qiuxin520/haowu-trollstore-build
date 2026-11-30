@@ -17,6 +17,10 @@ class _AiGuidePageState extends State<AiGuidePage> {
   final List<_ChatItem> _messages = [];
   bool _sending = false;
 
+  ///「试试这样问我」快捷提问:每 8 秒轮换一组,避免长期不变。
+  Timer? _quickAskTimer;
+  int _quickAskOffset = 0;
+
   /// 累计已省金额(领券自动累加,来自全局 SavedMoneyStore)
   double get _savedAmount => SavedMoneyStore.amount;
 
@@ -35,6 +39,11 @@ class _AiGuidePageState extends State<AiGuidePage> {
     _clearHistory();
     _messages.add(_welcome);
     _loadSavedAmount();
+    //每 8 秒换一组快捷提问,页面不可见/销毁时暂停,省电也避免无谓重建。
+    _quickAskTimer = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (!mounted) return;
+      setState(() => _quickAskOffset++);
+    });
   }
 
   /// 读取累计省钱金额(全局账本),返回页面时刷新显示
@@ -60,6 +69,7 @@ class _AiGuidePageState extends State<AiGuidePage> {
 
   @override
   void dispose() {
+    _quickAskTimer?.cancel();
     _controller.dispose();
     _scroll.dispose();
     super.dispose();
@@ -81,7 +91,8 @@ class _AiGuidePageState extends State<AiGuidePage> {
 
     // 最近 6 条作为上下文(不含刚加的用户消息,后台会自己拼)
     final history = _messages.sublist(0, _messages.length - 1);
-    final recent = history.length > 6 ? history.sublist(history.length - 6) : history;
+    final recent =
+        history.length > 6 ? history.sublist(history.length - 6) : history;
     final reqHistory = recent
         .map((m) => AiGuideHistory(role: m.role, content: m.text))
         .toList();
@@ -121,8 +132,8 @@ class _AiGuidePageState extends State<AiGuidePage> {
                   Icon(Icons.image_search, color: Color(0xFFFF3B30), size: 18),
                   SizedBox(width: 6),
                   Text('以图搜同款',
-                      style: TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.bold)),
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                 ],
               ),
             ),
@@ -166,8 +177,8 @@ class _AiGuidePageState extends State<AiGuidePage> {
     final url = await AiImageUploadApi.uploadBase64(base64);
     if (!mounted) return;
     if (url.isEmpty) {
-      _finishImageSearch('图片上传失败了,检查下网络,或改用「粘贴图片链接」',
-          const <HainaImageProduct>[]);
+      _finishImageSearch(
+          '图片上传失败了,检查下网络,或改用「粘贴图片链接」', const <HainaImageProduct>[]);
       return;
     }
     final products = await HainaImageSearchApi.search(url);
@@ -217,8 +228,8 @@ class _AiGuidePageState extends State<AiGuidePage> {
               child: const Text('取消')),
           TextButton(
               onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-              child: const Text('搜索',
-                  style: TextStyle(color: Color(0xFFFF3B30)))),
+              child:
+                  const Text('搜索', style: TextStyle(color: Color(0xFFFF3B30)))),
         ],
       ),
     );
@@ -418,6 +429,7 @@ class _AiGuidePageState extends State<AiGuidePage> {
                   item: _messages[index],
                   onProductTap: _openDetail,
                   onViewMore: _goSearch,
+                  quickAskOffset: _quickAskOffset,
                   // 仅会话只有欢迎语时展示快捷提问,一问即隐藏
                   showQuickAsk: index == 0 && _messages.length == 1,
                   onQuickAsk: (q) {
@@ -466,7 +478,8 @@ class _AiGuidePageState extends State<AiGuidePage> {
             ),
             //左侧文案
             Padding(
-              padding: EdgeInsets.fromLTRB(16 * scale, 16 * scale, 0, 16 * scale),
+              padding:
+                  EdgeInsets.fromLTRB(16 * scale, 16 * scale, 0, 16 * scale),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -631,14 +644,19 @@ class _ChatItem {
   final String role;
   final String text;
   final List<AiProductCard> products;
+
   /// 本条商品回复对应的搜索关键词,用于"查看更多"跳转搜索页
   final String keyword;
+
   /// 海纳跨平台比价卡片(type=compare)
   final List<HainaPriceCard> compareCards;
+
   /// 海纳选购攻略文章卡(type=guide)
   final List<HainaArticleCard> guideCards;
+
   /// 海纳商品百科卡(type=info)
   final HainaInfoCard? infoCard;
+
   /// 海纳以图搜同款结果
   final List<HainaImageProduct> imageProducts;
   const _ChatItem({
@@ -693,13 +711,37 @@ class _MessageBubble extends StatelessWidget {
   final _ChatItem item;
   final void Function(AiProductCard) onProductTap;
   final void Function(String keyword) onViewMore;
+
   /// 是否在气泡下方展示快捷提问引导(仅欢迎语时)
   final bool showQuickAsk;
   final void Function(String question)? onQuickAsk;
+
+  /// 由页面定时器每 8 秒 +1,驱动快捷提问轮换
+  final int quickAskOffset;
+
+  /// 「试试这样问我」问题池:贴合购物搜索/比价/送礼等真实能力。
+  static const quickAskPool = <String>[
+    '有什么好用的保温杯',
+    '降噪耳机怎么选',
+    'iPhone 16 多少钱',
+    '戴森吹风机参数怎么样',
+    '200元以内的蓝牙耳机',
+    '家用扫地机器人推荐',
+    '便宜好用的蓝牙音箱',
+    '空气炸锅哪个牌子好',
+    '通勤双肩包怎么挑',
+    '防晒霜怎么选不踩雷',
+    '机械键盘入门推荐',
+    '露营帐篷怎么选',
+    '5000元左右的手机',
+    '电动牙刷值得买吗',
+  ];
+
   const _MessageBubble({
     required this.item,
     required this.onProductTap,
     required this.onViewMore,
+    this.quickAskOffset = 0,
     this.showQuickAsk = false,
     this.onQuickAsk,
   });
@@ -732,8 +774,10 @@ class _MessageBubble extends StatelessWidget {
     }
 
     double score(AiProductCard c) {
-      final priceScore = c.price > 0 ? norm(c.price, priceMin, priceSpan, true) : 0.0;
-      final salesScore = norm(c.monthSales.toDouble(), salesMin.toDouble(), salesSpan, false);
+      final priceScore =
+          c.price > 0 ? norm(c.price, priceMin, priceSpan, true) : 0.0;
+      final salesScore =
+          norm(c.monthSales.toDouble(), salesMin.toDouble(), salesSpan, false);
       double discount = 0;
       if (c.originalPrice > 0) {
         discount = c.couponPrice / c.originalPrice;
@@ -781,13 +825,13 @@ class _MessageBubble extends StatelessWidget {
   }
 
   /// 快捷提问引导:贴合后端真实能力(购物搜索/比价/送礼),点一下即发送。
+  /// 每 8 秒从问题池轮换一组(5 条),淡入淡出切换,长期停留也不会一成不变。
   Widget _buildQuickAsk() {
-    const questions = <String>[
-      '有什么好用的保温杯',
-      '降噪耳机怎么选',
-      'iPhone 16 多少钱',
-      '戴森吹风机参数怎么样',
-      '200元以内的蓝牙耳机',
+    const take = 5;
+    final pool = _MessageBubble.quickAskPool;
+    final start = quickAskOffset % pool.length;
+    final questions = <String>[
+      for (var i = 0; i < take; i++) pool[(start + i) % pool.length],
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -803,34 +847,43 @@ class _MessageBubble extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final q in questions)
-              Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  onTap: () => onQuickAsk?.call(q),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 450),
+          transitionBuilder: (child, anim) => FadeTransition(
+            opacity: anim,
+            child: child,
+          ),
+          child: Wrap(
+            // key 随轮换变化,触发 AnimatedSwitcher 切换动画
+            key: ValueKey<int>(quickAskOffset),
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final q in questions)
+                Material(
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                          color: const Color(0xFFFFC7D2), width: 1),
-                    ),
-                    child: Text(
-                      q,
-                      style: const TextStyle(
-                          fontSize: 12, color: Color(0xFFE0526C)),
+                  child: InkWell(
+                    onTap: () => onQuickAsk?.call(q),
+                    borderRadius: BorderRadius.circular(16),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                            color: const Color(0xFFFFC7D2), width: 1),
+                      ),
+                      child: Text(
+                        q,
+                        style: const TextStyle(
+                            fontSize: 12, color: Color(0xFFE0526C)),
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -854,16 +907,21 @@ class _MessageBubble extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ClipRRect(
-                  borderRadius: const BorderRadius.horizontal(
-                      left: Radius.circular(12)),
+                  borderRadius:
+                      const BorderRadius.horizontal(left: Radius.circular(12)),
                   child: card.image.isNotEmpty
                       ? Image.network(
                           // 海纳商品图走自有后端代理,绕过跨域/防盗链
                           buildImgProxyUrl(card.image),
-                          width: 88, height: 88, fit: BoxFit.cover,
+                          width: 88,
+                          height: 88,
+                          fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) => Container(
-                              width: 88, height: 88, color: Colors.grey.shade100))
-                      : Container(width: 88, height: 88, color: Colors.grey.shade100),
+                              width: 88,
+                              height: 88,
+                              color: Colors.grey.shade100))
+                      : Container(
+                          width: 88, height: 88, color: Colors.grey.shade100),
                 ),
                 Expanded(
                   child: Padding(
@@ -962,9 +1020,7 @@ class _MessageBubble extends StatelessWidget {
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF666666),
-                        height: 1.4)),
+                        fontSize: 11, color: Color(0xFF666666), height: 1.4)),
               ),
             // 多平台报价对比
             if (card.platforms.length > 1)
@@ -1045,7 +1101,9 @@ class _MessageBubble extends StatelessWidget {
         url.contains('tmall.com');
     if (isOriginalProduct) {
       final result = await convertCrossPlatformLinkResult(url);
-      final boundToMe = result.pid.isNotEmpty && result.via != 'original' && result.url.isNotEmpty;
+      final boundToMe = result.pid.isNotEmpty &&
+          result.via != 'original' &&
+          result.url.isNotEmpty;
       if (boundToMe) {
         // 转链成功,链接里嵌的是用户自己的 PID -> 佣金是用户的
         try {
@@ -1198,8 +1256,11 @@ class _MessageBubble extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  [info.brand, info.domain].where((s) => s.isNotEmpty).join(' · '),
-                  style: const TextStyle(fontSize: 10, color: Color(0xFF999999)),
+                  [info.brand, info.domain]
+                      .where((s) => s.isNotEmpty)
+                      .join(' · '),
+                  style:
+                      const TextStyle(fontSize: 10, color: Color(0xFF999999)),
                 ),
               ),
             if (info.description.isNotEmpty) ...[
@@ -1241,9 +1302,8 @@ class _MessageBubble extends StatelessWidget {
               ...info.comments.map((c) {
                 final isGood = c.attributeName.contains('优') ||
                     c.attributeName.contains('赞');
-                final color = isGood
-                    ? const Color(0xFF2E9E5B)
-                    : const Color(0xFFE26A3C);
+                final color =
+                    isGood ? const Color(0xFF2E9E5B) : const Color(0xFFE26A3C);
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Column(
@@ -1251,8 +1311,12 @@ class _MessageBubble extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Icon(isGood ? Icons.thumb_up_alt_outlined : Icons.thumb_down_alt_outlined,
-                              size: 12, color: color),
+                          Icon(
+                              isGood
+                                  ? Icons.thumb_up_alt_outlined
+                                  : Icons.thumb_down_alt_outlined,
+                              size: 12,
+                              color: color),
                           const SizedBox(width: 4),
                           Text('${c.attributeName}：${c.attributeValue}',
                               style: TextStyle(
@@ -1307,8 +1371,7 @@ class _MessageBubble extends StatelessWidget {
                     color: isUser ? const Color(0xFF6A4FE0) : Colors.white,
                     border: isUser
                         ? null
-                        : Border.all(
-                            color: const Color(0xFFE8E3F5), width: 1),
+                        : Border.all(color: const Color(0xFFE8E3F5), width: 1),
                     borderRadius: BorderRadius.only(
                       topLeft: const Radius.circular(16),
                       topRight: const Radius.circular(16),
@@ -1401,8 +1464,8 @@ class _MessageBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ClipRRect(
-              borderRadius: const BorderRadius.horizontal(
-                  left: Radius.circular(10)),
+              borderRadius:
+                  const BorderRadius.horizontal(left: Radius.circular(10)),
               child: p.image.isNotEmpty
                   ? Image.network(
                       buildImgProxyUrl(p.image),
@@ -1412,7 +1475,8 @@ class _MessageBubble extends StatelessWidget {
                       errorBuilder: (_, __, ___) => Container(
                           width: 70, height: 70, color: Colors.grey.shade100),
                     )
-                  : Container(width: 70, height: 70, color: Colors.grey.shade100),
+                  : Container(
+                      width: 70, height: 70, color: Colors.grey.shade100),
             ),
             Expanded(
               child: Padding(
@@ -1615,8 +1679,7 @@ class _ViewMoreCard extends StatelessWidget {
               style: const TextStyle(fontSize: 13, color: Color(0xFF6A4FE0)),
             ),
             const SizedBox(width: 4),
-            const Icon(Icons.chevron_right,
-                size: 16, color: Color(0xFF6A4FE0)),
+            const Icon(Icons.chevron_right, size: 16, color: Color(0xFF6A4FE0)),
           ],
         ),
       ),
@@ -1663,10 +1726,9 @@ class _ProductCardState extends State<_ProductCard> {
     }
   }
 
-  String get _cacheKey =>
-      widget.card.dtkId > 0
-          ? 'dtk_${widget.card.dtkId}'
-          : 'gid_${widget.card.goodsId}';
+  String get _cacheKey => widget.card.dtkId > 0
+      ? 'dtk_${widget.card.dtkId}'
+      : 'gid_${widget.card.goodsId}';
 
   /// 依据当前券后价与历史最低/最高价给出结论:
   /// 近期低位 / 价格偏高 / 接近低位;历史点不足(<2)则不显示。
@@ -1729,9 +1791,8 @@ class _ProductCardState extends State<_ProductCard> {
                 ? '$sale 人种草'
                 : '';
 
-    final discount = c.originalPrice > 0 && c.price > 0
-        ? c.price / c.originalPrice
-        : 1.0;
+    final discount =
+        c.originalPrice > 0 && c.price > 0 ? c.price / c.originalPrice : 1.0;
     String lead;
     if (discount > 0 && discount <= 0.5) {
       lead = '${(discount * 10).toStringAsFixed(1)}折好价，闭眼入';

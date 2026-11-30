@@ -1,0 +1,127 @@
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file('local.properties')
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withReader('UTF-8') { reader ->
+        localProperties.load(reader)
+    }
+}
+
+
+def flutterVersionCode = localProperties.getProperty('flutter.versionCode')
+if (flutterVersionCode == null) {
+    flutterVersionCode = '1'
+}
+
+def flutterVersionName = localProperties.getProperty('flutter.versionName')
+if (flutterVersionName == null) {
+    flutterVersionName = '1.0'
+}
+
+
+android {
+
+    namespace "com.haowuanli.app"
+    compileSdkVersion 36
+
+    def keystoreProperties = new Properties()
+    def keystorePropertiesFile = rootProject.file('key.properties')
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.withReader('UTF-8') { reader ->
+            keystoreProperties.load(reader)
+        }
+    }
+
+    signingConfigs {
+        release {
+            keyAlias keystoreProperties['keyAlias']
+            keyPassword keystoreProperties['keyPassword']
+            storeFile keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null
+            storePassword keystoreProperties['storePassword']
+            // 百川无线保镖要求可读 V1(JAR) 签名块：minSdk>=24 时 AGP 默认只签 V2，
+            // 保镖按文件名读不到 V1 签名会导致安全图配置校验失败(errCode=125)。
+            // 官方 FAQ: "高版本目前只支持V1签名，需要在 build.gradle里指定V1签名"
+            enableV1Signing true
+            enableV2Signing true
+        }
+    }
+
+    sourceSets {
+        main.java.srcDirs += 'src/main/kotlin'
+    }
+
+
+    defaultConfig {
+        applicationId "com.haowuanli.app"
+        minSdkVersion flutter.minSdkVersion
+        // 淘宝「返回小把手」在 targetSdk>30 时点击无反应（淘宝侧限制，天猫不受影响），
+        // 2026-11-16 参考 CSDN yulenter/141245504 实测结论，压到 30。自分发渠道无商店 targetSdk 硬性要求。
+        targetSdkVersion 30
+        versionCode flutterVersionCode.toInteger()
+        versionName flutterVersionName
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+    lint {
+        disable 'InvalidPackage'
+        // targetSdk 特意压到 30（淘宝返回小把手限制），不上 Google Play，禁用过期 targetSdk 检查
+        disable 'ExpiredTargetSdkVersion'
+    }
+
+    //添加
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    //添加
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+}
+
+flutter {
+    source '../..'
+}
+
+repositories {
+    flatDir { dirs 'libs' }
+}
+
+dependencies {
+    // Android 12+ 系统开屏接管：去掉粉底 logo 开屏（targetSdk 30 下平台 API 不可用，用兼容库）
+    implementation 'androidx.core:core-splashscreen:1.0.1'
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.6.1'
+
+    // 百川电商 SDK 旗舰版 5.0.2.6（本地 aar）
+    implementation 'com.alibaba:fastjson:1.1.71.android'
+    implementation 'androidx.cardview:cardview:1.0.0'
+    implementation(name: 'alibcad-5.0.2.6', ext: 'aar')
+    implementation(name: 'alibcapplink-5.0.2.6', ext: 'aar')
+    implementation(name: 'alibcextend-5.0.2.6', ext: 'aar')
+    implementation(name: 'alibclogin-5.0.2.6', ext: 'aar')
+    implementation(name: 'alibcnbtrade-5.0.2.6', ext: 'aar')
+    implementation(name: 'alibcprotocol-5.0.2.6', ext: 'aar')
+    implementation(name: 'alibctradecommon-5.0.2.6', ext: 'aar')
+    implementation(name: 'alibctriver-5.0.2.6', ext: 'aar')
+    implementation(name: 'alibctriver_live-5.0.2.6', ext: 'aar')
+    implementation(name: 'alibcwebview-5.0.2.6', ext: 'aar')
+    implementation(name: 'cpp_shared-0.0.3', ext: 'aar')
+    implementation(name: 'osmss3rd-adapter-0.0.4', ext: 'aar')
+    implementation(name: 'osmss3rd-android-0.0.7', ext: 'aar')
+    implementation(name: 'osmss3rd-core-android-0.0.1', ext: 'aar')
+}

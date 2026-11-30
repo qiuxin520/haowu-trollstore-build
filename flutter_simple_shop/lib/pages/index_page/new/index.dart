@@ -61,10 +61,7 @@ class HomeWidgets extends ConsumerStatefulWidget {
 }
 
 class _HomeWidgetsState extends ConsumerState<HomeWidgets>
-    with
-        AutomaticKeepAliveClientMixin,
-        WidgetsBindingObserver,
-        RouteAware {
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver, RouteAware {
   final repository = NewProductsLoadMore();
 
   ///首页滚动控制器:用于「返回顶部」按钮
@@ -98,8 +95,8 @@ class _HomeWidgetsState extends ConsumerState<HomeWidgets>
       kHomeRouteObserver.subscribe(this, route);
     }
     final visible = TickerMode.of(context);
-    //由隐藏变为可见(切回首页tab):静默刷新全部模块
-    if (visible && !_visible) _autoRefresh();
+    //切回首页 tab 不再自动刷新:首页 widget 有 keepAlive,数据/滚动位置都还在,
+    //返回即恢复原样。需要更新时用户下拉刷新即可。
     _visible = visible;
   }
 
@@ -114,8 +111,8 @@ class _HomeWidgetsState extends ConsumerState<HomeWidgets>
 
   @override
   void didPopNext() {
-    //从首页分支内打开的页面(宫格页等)返回首页:静默刷新全部模块
-    _autoRefresh();
+    //从详情页等上层路由返回首页:不自动刷新(避免每次返回都重新加载)。
+    //首页是 StatefulShellRoute 分支 + keepAlive,返回时数据和滚动位置原样保留。
   }
 
   ///静默刷新:只更新数据,不出现加载态,20 秒内不重复触发
@@ -166,52 +163,54 @@ class _HomeWidgetsState extends ConsumerState<HomeWidgets>
             LoadingMoreCustomScrollView(
               controller: _homeScrollController,
               physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: kDefaultPadding),
-            sliver: SliverList.list(children: [
-              _Space(),
-              IndexCarousel(),
-              _Space(),
-              GridMenuComponent(),
-              _Space(),
-              XianbaoBar(),
-              _Space(),
-              //淘金币/超级红包横幅:挪到线报条正下方(好单库CMS tile_long,GO按钮已含在图内)
-              const IndexSuperRedPacket(),
-              _Space(),
-              //热销榜与限时秒杀并排一行(各占一半,各展示2个商品)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: HotSaleSection(compact: true)),
-                  Expanded(child: FlashSaleSection(compact: true)),
-                ],
-              ),
-              _Space(),
-              ChoiceGoodsSection(),
-              _Space(),
-              //天猫超市优惠攻略:banner + 猫超商品横向流(tchaoshi=1,跟随大淘客更新)
-              ChaoshiSection(),
-              _Space(),
-              IndexProductTitle(),
-            ]),
-          ),
-          LoadingMoreSliverList(
-            SliverListConfig<ProductModel>(
-                itemBuilder: (c, ite, index) => WaterfallGoodsCard(ite),
-                sourceList: repository,
-                lock: false,
-                indicatorBuilder: CustomLoadingMoreWidgetWithSliver.new,
-                extendedListDelegate:
-                    SliverWaterfallFlowDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: context.waterfallFlowCrossAxisCount,
-                  crossAxisSpacing: kDefaultPadding,
-                  mainAxisSpacing: kDefaultPadding,
+              slivers: [
+                SliverPadding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: kDefaultPadding),
+                  sliver: SliverList.list(children: [
+                    _Space(),
+                    IndexCarousel(),
+                    _Space(),
+                    GridMenuComponent(),
+                    _Space(),
+                    XianbaoBar(),
+                    _Space(),
+                    //淘金币/超级红包横幅:挪到线报条正下方(好单库CMS tile_long,GO按钮已含在图内)
+                    const IndexSuperRedPacket(),
+                    _Space(),
+                    //热销榜与限时秒杀并排一行(各占一半,各展示2个商品)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: HotSaleSection(compact: true)),
+                        Expanded(child: FlashSaleSection(compact: true)),
+                      ],
+                    ),
+                    _Space(),
+                    ChoiceGoodsSection(),
+                    _Space(),
+                    //天猫超市优惠攻略:banner + 猫超商品横向流(tchaoshi=1,跟随大淘客更新)
+                    ChaoshiSection(),
+                    _Space(),
+                    IndexProductTitle(),
+                  ]),
                 ),
-                padding: const EdgeInsets.all(kDefaultPadding)),
-          )
-        ],
+                LoadingMoreSliverList(
+                  SliverListConfig<ProductModel>(
+                      //卡片内部自动匹配全局线报池并显示线报价格。
+                      itemBuilder: (c, ite, index) => WaterfallGoodsCard(ite),
+                      sourceList: repository,
+                      lock: false,
+                      indicatorBuilder: CustomLoadingMoreWidgetWithSliver.new,
+                      extendedListDelegate:
+                          SliverWaterfallFlowDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: context.waterfallFlowCrossAxisCount,
+                        crossAxisSpacing: kDefaultPadding,
+                        mainAxisSpacing: kDefaultPadding,
+                      ),
+                      padding: const EdgeInsets.all(kDefaultPadding)),
+                )
+              ],
             ),
             //「返回顶部」悬浮按钮:下滑一屏后出现在右下角
             Positioned(
@@ -238,8 +237,8 @@ class _HomeWidgetsState extends ConsumerState<HomeWidgets>
     //provider 侧:provider 仍存活时(切tab回来/详情覆盖返回)通过依赖变更直接重拉
     final v = ref.read(_homeRefreshTick.notifier).state;
     ref.read(_homeRefreshTick.notifier).state = v + 1;
-    //widget 侧:强制各模块重建;对已被 sliver 回收的模块,重建发生在滚回可视区时,
-    //autoDispose provider 届时会自动重新拉取,无需额外处理
+    //widget 侧:强制各模块重建。各模块 provider 已改为常驻缓存(非 autoDispose),
+    //滚出/滚回视口都不销毁、不重拉,避免闪小羊;这里的通知只用于下拉/回前台主动刷新。
     kHomeRefreshNotifier.value++;
   }
 
@@ -396,8 +395,9 @@ class _HdkTileBannerState extends State<_HdkTileBanner> {
         break;
       case 'subject':
         if (item.location.isNotEmpty) {
-          context.navToWidget(to: SubjectPage(
-              id: item.location, title: item.title, imgUrl: item.imgUrl));
+          context.navToWidget(
+              to: SubjectPage(
+                  id: item.location, title: item.title, imgUrl: item.imgUrl));
           return;
         }
         break;
@@ -486,9 +486,7 @@ class _HdkTileBannerState extends State<_HdkTileBanner> {
       ),
       child: Text(title.isEmpty ? '领红包领福利' : title,
           style: const TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.bold)),
+              color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
     );
   }
 }

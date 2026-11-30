@@ -38,7 +38,11 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     with TickerProviderStateMixin {
   ProductModel? info;
   CouponLinkResult? couponLinkResult;
+
+  /// 领券按钮防重入 + 转链补全中标志,避免用户点太早弹「加载中」后无下文
+  bool _buying = false;
   List<Product> similarGoods = [];
+
   /// 价格历史走势(查询失败时为空,静默降级不影响详情)
   PriceHistory _priceHistory = const PriceHistory();
   late Future<String> futureBuildData = initDatas();
@@ -57,6 +61,16 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
   ///匹配不到时用商品自己的标题(dtitle),再回退实时desc
   List<HdkXianbaoItem> _xianbaoItems = const [];
 
+  ///大淘客实时线报(适配成 HdkXianbaoItem,linkSource='dtk')。
+  ///大淘客商品详情 goodsId 与大淘客线报 productId 同属一套加密,且主图 O1CN
+  ///指纹完全一致,是跨体系判同款最可靠的依据;优先于好单库线报匹配。
+  List<HdkXianbaoItem> _dtkXbItems = const [];
+
+  ///线报购买链接有效性缓存:key=wireId,true=可转链有效,false=失效(下架/过期)。
+  ///命中同款线报后异步验证,失效的从匹配池排除并回退到省钱攻略/商品标题。
+  final Map<String, bool> _xianbaoLinkValid = {};
+  final Set<String> _xianbaoLinkChecking = {}; //防 build 重入重复请求
+
   /// 省钱方案(凑单建议 + 优惠最大化路径),来自海纳真实好价。
   /// null=还没加载/没结果,展示层回退原线报标题逻辑。
   HainaOffer? _offer;
@@ -70,41 +84,207 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     }
   }
 
-  ///拉取线报列表供"酷品推荐"按商品匹配(headline 已剥离内部转链标记与链接)
-  Future<void> _loadXianbaoItems() async {
+  /// 详情区「为你推荐」首选源:大淘客猜你喜欢接口(similar),按当前商品 ID
+  /// 返回相似商品(实测牙膏详情返回参半/冷酸灵/舒适达等牙膏,远比标题搜索相关)。
+  /// 返回空时才回退详情接口 similarList / 标题聚合搜索。
+  Future<void> _loadSimilarRecommend(String goodsId) async {
+    if (goodsId.trim().isEmpty) return;
     try {
-      final data = await MyNewApiByHdkXianbao()
-          .request(const R(showDefaultLoading: false, data: {'min_id': '1'}));
-      if (data.isNotEmpty && mounted) {
-        setState(() => _xianbaoItems = data);
+      final list = await MyNewApiBySimilarProducts().request(R(
+        showDefaultLoading: false,
+        showErrorMsg: false,
+        data: {'id': goodsId, 'size': '10'},
+      ));
+      if (!mounted || list.isEmpty) return;
+      final selfId = widget.goodsId;
+      final filtered =
+          list.where((c) => c.goodsId.isEmpty || c.goodsId != selfId).toList();
+      if (filtered.isNotEmpty) {
+        setState(() => similarGoods = filtered);
       }
     } catch (_) {
-      //线报接口偶发限流/失败:保持空列表,展示层回退商品标题
+      //猜你喜欢接口失败:保持现有 similarList/兜底推荐
     }
   }
 
-  ///按当前商品标题匹配线报标题:线报含完整商品标题(或核心片段)才算命中;
-  ///每个商品只显示和它自己相关的那条线报,不再所有详情共用最新一条
-  String? _xianbaoHeadlineFor(ProductModel product) {
-    if (_xianbaoItems.isEmpty) return null;
+  /// 详情区「为你推荐」兜底:详情接口 similarList 为空时,先按商品标题核心词
+  /// 走聚合搜索(淘宝),搜不到再用通用词兜底,保证详情区始终有双列推荐卡,
+  /// 不会停在「推荐加载中」空白。
+  Future<void> _loadFallbackRecommend(String keyword) async {
+    // 取核心词:去掉常见营销后缀,避免整句长标题搜不到结果
+    var term = keyword.trim();
+    for (final suffix in ['任选', '小样组合', '组合装', '正品', '官方旗舰店']) {
+      term = term.replaceAll(suffix, ' ');
+    }
+    term = term.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (term.isEmpty) term = keyword.trim();
+
+    // 依次尝试:标题核心词 -> 通用热词。任一命中即停止。
+    final terms = <String>[if (term.isNotEmpty) term, '好物', '优惠券'];
+    final selfId = widget.goodsId;
+    for (final t in terms) {
+      final result = await AggregateSearchPageApi.search(
+        t,
+        page: 1,
+        pageSize: 10,
+        platforms: const {'taobao'},
+      );
+      if (!mounted) return;
+      final list = result.list
+          .where((c) => c.goodsId.isEmpty || c.goodsId != selfId)
+          .map((c) => c.toProduct())
+          .toList();
+      if (list.isNotEmpty && similarGoods.isEmpty) {
+        setState(() => similarGoods = list);
+        return;
+      }
+      if (similarGoods.isNotEmpty) return;
+    }
+  }
+
+  ///按当前商品匹配同款线报:
+  ///1) 主图 O1CN 指纹精确比对(跨"好单库线报ID / 大淘客详情goodsId"两套加密体系,
+  ///   实测核桃/三全两边主图完全一致)——大淘客线报池优先,好单库线报池次之;
+  ///2) 主图对不上(线报无图或商品主图缺失)时,回退标题核心词匹配兜底。
+  ///均排除已验证失效的线报。
+  HdkXianbaoItem? _matchedXianbaoFor(ProductModel product) {
+    if (_xianbaoItems.isEmpty && _dtkXbItems.isEmpty) return null;
+    //失效线报(已验证转链拿不到链接)直接排除,让 UI 回退到省钱攻略/商品标题
+    bool linkUsable(HdkXianbaoItem it) =>
+        _xianbaoLinkValid[it.uniqueKey] != false;
+
+    //取 O1CN 图片指纹做比对,避免 CDN 域名/尺寸后缀差异
+    String picKey(String u) {
+      final m = RegExp(r'(O1CN[0-9A-Za-z]+)').firstMatch(u);
+      return m?.group(1) ?? u.trim();
+    }
+
+    //①主图精确比对:大淘客线报池优先(商品本身来自大淘客),再好单库线报池
+    final mainPic = product.mainPic.trim();
+    if (mainPic.isNotEmpty && picKey(mainPic) != mainPic) {
+      final key = picKey(mainPic);
+      for (final pool in [_dtkXbItems, _xianbaoItems]) {
+        for (final item in pool) {
+          if (!linkUsable(item)) continue;
+          final img = item.image.trim();
+          if (img.isNotEmpty && picKey(img) == key) return item;
+        }
+      }
+    }
+
+    //②主图未命中:回退标题核心词匹配(兼容线报无图等情况)
     final title = product.dtitle.trim().isNotEmpty
         ? product.dtitle.trim()
         : product.title.trim();
     if (title.isEmpty) return null;
-    // 候选词:完整标题 + 按空格/竖线等切出的较长片段
-    final candidates = <String>{title};
-    for (final part in title.split(RegExp(r'[\s‖|,，、/\\\-]+'))) {
-      final p = part.trim();
-      if (p.length >= 3) candidates.add(p);
+
+    //统一清洗:去掉促销前缀/符号/emoji,只留中英文数字,再抽取核心词
+    String clean(String s) => s.replaceAll(
+        RegExp(r'[【\[］】\]「」『』♥️🎀🔸‼️❤️❤\s‖|,，、/\\\-·.。!！:：()（）]+'), '');
+    //核心词必须含至少2个连续中文字(品牌/品类名),纯规格词(120g/240ml/88vip)
+    //不能算同款依据——否则不同品牌商品靠相同规格就串线报。
+    bool isCoreWord(String s) => RegExp(r'[\u4e00-\u9fa5]{2,}').hasMatch(s);
+    final cleanTitle = clean(title);
+    if (cleanTitle.isEmpty) return null;
+
+    //候选词:完整标题 + 切分片段 + 4~10字滑动窗口(线报标题常是商品标题的核心短词)
+    final candidates = <String>{cleanTitle};
+    for (final part in title.split(RegExp(r'[\s‖|,，、/\\\-【】\[\]「」]+'))) {
+      final p = clean(part);
+      if (p.length >= 4) candidates.add(p);
     }
-    for (final item in _xianbaoItems) {
-      final h = item.headline;
-      if (h.isEmpty) continue;
-      for (final c in candidates) {
-        if (h.contains(c)) return h;
+    //4字即可命中「三全水饺」这类品牌+品类核心词;纯通用短词由下方黑名单排除
+    const minLen = 4;
+    final genericWords = <String>{
+      '包邮',
+      '早餐',
+      '半成品',
+      '速食',
+      '任选',
+      '官方',
+      '旗舰',
+      '组合',
+      '优惠',
+      '推荐',
+    };
+    for (var i = 0; i + minLen <= cleanTitle.length; i++) {
+      for (var len = 10; len >= minLen; len--) {
+        if (i + len <= cleanTitle.length) {
+          candidates.add(cleanTitle.substring(i, i + len));
+        }
       }
     }
-    return null;
+
+    //匹配:线报 headline 与商品标题互为子串,或共享足够长(>=4字)的核心词;
+    //纯通用词(包邮/早餐/速食等)不算命中,避免不同商品串线报;
+    //优先命中带可下单步骤的线报,避免挑到纯文字线报。
+    HdkXianbaoItem? fallback;
+    for (final item in [..._dtkXbItems, ..._xianbaoItems]) {
+      if (!linkUsable(item)) continue; //链接已失效,跳过
+      final h = clean(item.headline);
+      if (h.length < minLen || genericWords.contains(h) || !isCoreWord(h))
+        continue;
+      bool hit = false;
+      for (final c in candidates) {
+        if (c.length >= minLen &&
+            !genericWords.contains(c) &&
+            isCoreWord(c) &&
+            (h.contains(c) || c.contains(h))) {
+          hit = true;
+          break;
+        }
+      }
+      if (!hit) continue;
+      final hasStep = item.contentLines
+          .any((s) => s.urls.isNotEmpty || s.itemIds.isNotEmpty);
+      if (hasStep || item.url.trim().isNotEmpty) return item;
+      fallback ??= item;
+    }
+    return fallback;
+  }
+
+  ///校验线报购买链接是否失效:取第一个可转链标识(加密商品ID/明文链接)走服务端
+  ///转链,拿不到任何链接(url/itemUrl/tkl/shortUrl)即判定失效(商品下架/活动过期)。
+  ///结果按 wireId 缓存,失效时触发重建让「酷品推荐」回退到省钱攻略/商品标题。
+  ///纯文案无线报链接的条目不检测(本就不渲染马上抢按钮)。
+  Future<void> _verifyXianbaoLink(HdkXianbaoItem item) async {
+    final key = item.uniqueKey;
+    if (_xianbaoLinkValid.containsKey(key) || !_xianbaoLinkChecking.add(key)) {
+      return; //已验证过 或 正在验证中
+    }
+    //收集可转链标识:加密商品ID优先,其次明文链接,最后 item.url
+    final itemIds = <String>[];
+    final urls = <String>[];
+    for (final line in item.contentLines) {
+      itemIds.addAll(line.itemIds);
+      urls.addAll(line.urls);
+    }
+    final iid = itemIds.isNotEmpty ? itemIds.first : '';
+    final url = urls.isNotEmpty ? urls.first : item.url.trim();
+    if (iid.isEmpty && url.isEmpty) {
+      _xianbaoLinkChecking.remove(key);
+      return; //纯文案,不判定失效
+    }
+    var invalid = false;
+    try {
+      final r = await MyNewApiByHdkConvert()
+          .request(R(showDefaultLoading: false, data: {
+        if (iid.isNotEmpty) 'itemid': iid,
+        if (url.isNotEmpty) 'url': url,
+        'source': item.linkSource,
+      }));
+      final ok = r.url.isNotEmpty ||
+          r.itemUrl.isNotEmpty ||
+          r.tkl.isNotEmpty ||
+          r.shortUrl.isNotEmpty;
+      _xianbaoLinkValid[key] = ok;
+      invalid = !ok;
+    } catch (_) {
+      //网络异常不误判失效:按有效处理,避免偶发抖动让线报消失
+      _xianbaoLinkValid[key] = true;
+    }
+    _xianbaoLinkChecking.remove(key);
+    if (invalid && mounted) setState(() {}); //失效→重建回退
   }
 
   bool _scrollListenerAdded = false;
@@ -114,7 +294,29 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     super.initState();
     //参考站只有「商品 / 推荐」两个 tab
     _tabController = TabController(length: 2, vsync: this, initialIndex: 0);
-    _loadXianbaoItems();
+
+    //线报池由首页提前加载并常驻；这里直接复用缓存，进详情页不再重复请求。
+    final cached = ref.read(xianbaoPoolProvider).maybeWhen(
+          data: (v) => v,
+          orElse: () => null,
+        );
+    if (cached != null) {
+      _xianbaoItems = cached.hdkItems;
+      _dtkXbItems = cached.dtkItems;
+    }
+    //缓存还没回来时监听一次，回来后自动刷新酷品推荐。
+    ref.listen<AsyncValue<XianbaoPool>>(xianbaoPoolProvider, (_, next) {
+      next.whenData((pool) {
+        if (!mounted) return;
+        if (_xianbaoItems == pool.hdkItems && _dtkXbItems == pool.dtkItems) {
+          return;
+        }
+        setState(() {
+          _xianbaoItems = pool.hdkItems;
+          _dtkXbItems = pool.dtkItems;
+        });
+      });
+    });
   }
 
   void addScrollListener() {
@@ -192,8 +394,9 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     if (!mounted) return;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-      statusBarColor:
-          _headerScrolled ? (isDark ? const Color(0xFF121212) : Colors.white) : Colors.transparent,
+      statusBarColor: _headerScrolled
+          ? (isDark ? const Color(0xFF121212) : Colors.white)
+          : Colors.transparent,
       statusBarIconBrightness: _headerScrolled
           ? (isDark ? Brightness.light : Brightness.dark)
           : Brightness.light,
@@ -272,7 +475,6 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
                   SliverToBoxAdapter(child: buildGoodsSwiper()),
                   buildSliverToBoxAdapterRank(),
                   buildSliverToBoxAdapterOne(),
-                  buildPriceHistoryCard(),
                   buildSliverToBoxAdapterThree(),
                   buildSloganCapsule(),
                   buildTakeoutEntryCapsule(),
@@ -281,6 +483,8 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
                   buildSliverToBoxAdapterPlaceholder(),
                   buildSliverToBoxAdapterShop(),
                   buildSliverToBoxAdapterPlaceholder(),
+                  //价格走势紧邻「为你推荐」上方，先看完商品信息/好价再看历史价。
+                  buildPriceHistoryCard(),
                 ];
               },
               body: buildGoodsDetailImaegs(),
@@ -343,14 +547,67 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     );
   }
 
+  ///券链接对象是否无任何可用的跳转地址(空壳对象)
+  bool _linkHasNoUrl(CouponLinkResult l) =>
+      (l.couponClickUrl ?? '').trim().isEmpty &&
+      (l.itemUrl ?? '').trim().isEmpty &&
+      (l.shortUrl ?? '').trim().isEmpty &&
+      (l.tpwd ?? '').trim().isEmpty &&
+      (l.longTpwd ?? '').trim().isEmpty;
+
   ///打开购买链接
   ///优先级:领券下单链接 → 商品推广短链(itemUrl) → 推广短链(shortUrl) → 淘口令
   ///注意:无券商品(百亿补贴/直播价等)couponClickUrl 为空,但 itemUrl/shortUrl 一定有,
   ///同样能唤起淘宝App,不能因为没券就直接退化成"复制淘口令"。
   Future<void> _openCouponLink() async {
-    final link = couponLinkResult;
-    if (link == null) {
-      toast('商品信息加载中,请稍后再试');
+    if (_buying) return;
+    var link = couponLinkResult;
+    // 榜单/搜索秒开进来的商品,转链是后台异步补全的。用户点得早时 link 还没回来,
+    // 这里主动同步补拉一次详情接口(带 PID 的推广链接),成功就直接继续打开,
+    // 不再只弹一句「加载中」让用户点了没反应。
+    if (link == null || _linkHasNoUrl(link)) {
+      _buying = true;
+      try {
+        final relationId = ref.user?.relationId ?? '';
+        final result = await MyNewApiDetailInfo().request(
+          RequestParams(
+            showDefaultLoading: false,
+            showErrorMsg: false,
+            urlParseFormat: (uri, queryParameters) => '$uri${widget.goodsId}',
+            data: <String, dynamic>{
+              "relationId": relationId.isEmpty ? null : relationId,
+            },
+          ),
+        );
+        final fetched = result.couponInfo;
+        if (!_linkHasNoUrl(fetched)) {
+          link = fetched;
+          if (mounted) setState(() => couponLinkResult = fetched);
+        }
+      } catch (_) {
+        // 转链失败走下面的兜底提示
+      } finally {
+        _buying = false;
+      }
+    }
+    if (link == null || _linkHasNoUrl(link)) {
+      // 【淘秒】等 superSearch 商品没有数字 id,详情接口拿不到券链接,
+      // 但加密 goodsId 走大淘客「高效转链」能换到带自己 PID 的推广链接。
+      _buying = true;
+      try {
+        final linked = await MyNewApiPrivilegeLink.fetch(widget.goodsId);
+        if (linked != null && !_linkHasNoUrl(linked)) {
+          link = linked;
+          if (mounted) setState(() => couponLinkResult = linked);
+        }
+      } catch (_) {
+        // 转链失败走下面的兜底提示
+      } finally {
+        _buying = false;
+      }
+    }
+    if (link == null || _linkHasNoUrl(link)) {
+      toast('暂无购买链接,请稍后再试');
       return;
     }
     // 领券即记账:券额=原价-券后价,累加到全局省钱账本(仿粉象"已帮你省了")
@@ -507,22 +764,38 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     );
   }
 
-  // 详情区:有大淘客相似商品时展示"为你推荐",否则退回宝贝详情图文
+  // 详情区:始终展示「❤ 为你推荐」双列商品卡(参考站同款),数据来自详情接口
+  // similarList,为空时由 _loadFallbackRecommend 按标题聚合搜索兜底;不再显示
+  // 「宝贝详情/暂无图文」的空白块。
   Widget buildGoodsDetailImaegs() {
-    if (similarGoods.isNotEmpty) {
-      return Container(
-        key: _detailImagesGlogbalKey,
-        margin: const EdgeInsets.only(bottom: 12),
-        child: Column(
-          children: [
-            Container(
-              margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-              alignment: Alignment.topLeft,
-              child: const Text(
-                '为你推荐',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
+    final list = similarGoods.take(10).toList();
+    return Container(
+      key: _detailImagesGlogbalKey,
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        children: [
+          // 红心 + 为你推荐(居中,参考站样式)
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.max,
+              children: [
+                Icon(Icons.favorite, color: Color(0xFFFC3F78), size: 18),
+                SizedBox(width: 6),
+                Text(
+                  '为你推荐',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ],
             ),
+          ),
+          if (list.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 40),
+              child: Center(child: Text('推荐加载中...')),
+            )
+          else
             GridView.builder(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               physics: const NeverScrollableScrollPhysics(),
@@ -531,29 +804,11 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
                 crossAxisCount: 2,
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10,
-                childAspectRatio: 0.72,
+                childAspectRatio: 0.66,
               ),
-              itemCount: similarGoods.length.clamp(0, 10),
-              itemBuilder: (context, index) =>
-                  _SimilarGoodsCard(similarGoods[index]),
+              itemCount: list.length,
+              itemBuilder: (context, index) => WaterfallGoodsCard(list[index]),
             ),
-          ],
-        ),
-      );
-    }
-    return SingleChildScrollView(
-      key: _detailImagesGlogbalKey,
-      child: Column(
-        children: <Widget>[
-          Container(
-            margin: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-            alignment: Alignment.topLeft,
-            child: const Text(
-              '宝贝详情',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-          DetailImagesWidget(images: info!.detailPics, hideTitle: true),
         ],
       ),
     );
@@ -565,8 +820,7 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     var widget = hasShop
         ? containerWarp(
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.all(Radius.circular(8)),
@@ -699,63 +953,89 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     return SliverToBoxAdapter(child: Container(height: 12));
   }
 
-  // 第六行,省钱攻略(凑单建议 + 优惠最大化路径);无海纳数据时回退原线报标题
+  // 第六行,酷品推荐:
+  // 1) 同款优惠线报命中 -> 直接展示线报的完整购买步骤(逐行文案 + 马上抢按钮 + 复制),
+  //    与「优惠线报」页同一套数据/转链,佣金走用户自己的PID;
+  // 2) 否则 -> 什么值得买当天淘系好价(省钱攻略);
+  // 3) 都没有 -> 回退商品标题。
   Widget buildSliverToBoxAdapterSix({bool isSliver = true}) {
     final offer = _offer;
     final hasOffer = offer != null && !offer.isEmpty;
     final dtitle = info!.dtitle.trim();
     final ownTitle = dtitle.isNotEmpty ? dtitle : info!.title.trim();
-    final fallbackText = _xianbaoHeadlineFor(info!) ??
-        (ownTitle.isNotEmpty ? ownTitle : info!.desc);
-
-    // 有省钱方案:凑单建议(红) + 优惠最大化路径(灰) + 复制完整文案
-    final List<TextSpan> spans = <TextSpan>[];
-    final String copyText;
-    if (hasOffer) {
-      copyText = offer.copyText.isNotEmpty ? offer.copyText : offer.content;
-      if (offer.savingTip.isNotEmpty) {
-        spans.add(TextSpan(
-          text: offer.savingTip,
-          style: const TextStyle(
-              color: Colors.redAccent, fontWeight: FontWeight.bold, height: 1.5),
-        ));
-        if (offer.content.isNotEmpty) spans.add(const TextSpan(text: '\n'));
-      }
-      if (offer.content.isNotEmpty) {
-        spans.add(TextSpan(
-          text: offer.content,
-          style: const TextStyle(color: Colors.grey, height: 1.5),
-        ));
-      }
-    } else {
-      copyText = fallbackText;
-      spans.add(TextSpan(
-        text: fallbackText,
-        style: const TextStyle(color: Colors.grey, height: 1.4),
-      ));
+    final matchedXianbao = _matchedXianbaoFor(info!);
+    //命中同款线报后异步校验购买链接是否有效(失效则内部 setState 回退);
+    //未缓存时先照常展示,校验失败再切换,避免首屏闪烁。
+    if (matchedXianbao != null &&
+        !_xianbaoLinkValid.containsKey(matchedXianbao.uniqueKey)) {
+      _verifyXianbaoLink(matchedXianbao);
     }
-    spans.add(TextSpan(
-      text: '【复制】',
-      style: const TextStyle(color: Colors.blue),
-      recognizer: TapGestureRecognizer()..onTap = () => utils.copy(copyText),
-    ));
+
+    Widget content;
+    String titleText;
+
+    if (matchedXianbao != null) {
+      //同款线报:渲染完整购买步骤(和优惠线报页一致)
+      titleText = '－ 酷品推荐 －';
+      content = _buildXianbaoSteps(matchedXianbao);
+    } else {
+      //无同款线报:省钱攻略(海纳当天好价)或大淘客详情 desc(达人推荐种草文案)。
+      //desc 是 product-detail-all 返回的达人推荐语,比商品标题信息更全;为空再回退标题。
+      final descText = info!.desc.trim();
+      final fallbackText = descText.isNotEmpty
+          ? descText
+          : (ownTitle.isNotEmpty ? ownTitle : descText);
+      final List<TextSpan> spans = <TextSpan>[];
+      final String copyText;
+      if (hasOffer) {
+        titleText = '－ 省钱攻略 －';
+        copyText = offer.copyText.isNotEmpty ? offer.copyText : offer.content;
+        if (offer.savingTip.isNotEmpty) {
+          spans.add(TextSpan(
+            text: offer.savingTip,
+            style: const TextStyle(
+                color: Colors.redAccent,
+                fontWeight: FontWeight.bold,
+                height: 1.5),
+          ));
+          if (offer.content.isNotEmpty) spans.add(const TextSpan(text: '\n'));
+        }
+        if (offer.content.isNotEmpty) {
+          spans.add(TextSpan(
+            text: offer.content,
+            style: const TextStyle(color: Colors.grey, height: 1.5),
+          ));
+        }
+      } else {
+        titleText = '－ 酷品推荐 －';
+        copyText = fallbackText;
+        spans.add(TextSpan(
+          text: fallbackText,
+          style: const TextStyle(color: Colors.grey, height: 1.4),
+        ));
+      }
+      spans.add(TextSpan(
+        text: '【复制】',
+        style: const TextStyle(color: Colors.blue),
+        recognizer: TapGestureRecognizer()..onTap = () => utils.copy(copyText),
+      ));
+      content = FSuper(
+        lightOrientation: FLightOrientation.LeftBottom,
+        textAlign: TextAlign.start,
+        spans: spans,
+      );
+    }
 
     final widget = containerWarp(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Center(
-            child: Text(
-              hasOffer ? '－ 省钱攻略 －' : '－ 酷品推荐 －',
-              style: TextStyle(color: Colors.grey, fontSize: 14),
-            ),
+            child: Text(titleText,
+                style: TextStyle(color: Colors.grey, fontSize: 14)),
           ),
           const SizedBox(height: 10),
-          FSuper(
-            lightOrientation: FLightOrientation.LeftBottom,
-            textAlign: TextAlign.start,
-            spans: spans,
-          ),
+          content,
         ],
       ),
       height: 12,
@@ -764,6 +1044,87 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
       return widget;
     }
     return SliverToBoxAdapter(child: widget);
+  }
+
+  ///渲染同款线报的完整购买步骤:
+  ///普通行=文案;含链接/动态商品ID的行=马上抢按钮(走 hdkOpenUrl 转链);
+  ///末尾复制按钮=把标记转成带自己PID的推广链接后再复制。
+  Widget _buildXianbaoSteps(HdkXianbaoItem item) {
+    final lines = item.contentLines;
+    final hasAnyButton =
+        lines.any((s) => s.urls.isNotEmpty || s.itemIds.isNotEmpty) ||
+            item.url.trim().isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final seg in lines) ...[
+          if (seg.text.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: SelectableText(seg.text,
+                  style: const TextStyle(
+                      fontSize: 14, height: 1.45, color: Colors.grey)),
+            ),
+          for (final url in seg.urls)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: _xianbaoGrabButton(url: url, source: item.linkSource),
+            ),
+          for (final iid in seg.itemIds)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: _xianbaoGrabButton(itemId: iid, source: item.linkSource),
+            ),
+        ],
+        if (!hasAnyButton && item.url.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: _xianbaoGrabButton(
+                url: item.url.trim(), source: item.linkSource),
+          ),
+        const SizedBox(height: 6),
+        GestureDetector(
+          onTap: () => _copyXianbaoWithLinks(item),
+          child: const Text('【复制文案】',
+              style: TextStyle(color: Colors.blue, fontSize: 14)),
+        ),
+      ],
+    );
+  }
+
+  Widget _xianbaoGrabButton(
+      {String url = '', String itemId = '', String source = 'hdk'}) {
+    return GestureDetector(
+      onTap: () => hdkOpenUrl(context, ref, url,
+          itemId: itemId, source: source, title: '线报详情'),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: const Color(0xFFFC3650), width: 1),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: const Text('马上抢',
+            style: TextStyle(fontSize: 14, color: Color(0xFFFC3650))),
+      ),
+    );
+  }
+
+  ///复制线报购买文案:把商品标记经服务端转成带自己PID的推广链接后再复制
+  Future<void> _copyXianbaoWithLinks(HdkXianbaoItem item) async {
+    String text;
+    try {
+      text = await item.copyTextWithLinks;
+    } catch (_) {
+      text = item.copyText;
+    }
+    //Web 端 HTTP 非安全上下文 navigator.clipboard 被禁用,只用 textarea 兜底,
+    //绝不调用原生 Clipboard.setData(会触发未实现的 MethodChannel)
+    if (kIsWeb) {
+      webCopyText(text);
+    } else {
+      utils.copy(text);
+    }
   }
 
   // 第五行,优惠券横幅(红底+金额+有效期+金色"领"圆钮);无券商品不展示
@@ -781,8 +1142,7 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
         },
         child: Container(
           height: 72,
-          padding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: const BoxDecoration(
             gradient: LinearGradient(colors: [
               Color.fromRGBO(255, 138, 118, 1.0),
@@ -814,15 +1174,15 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
                                 fontWeight: FontWeight.bold)),
                         const SizedBox(width: 6),
                         const Text('优惠券',
-                            style: TextStyle(
-                                color: Colors.white, fontSize: 14)),
+                            style:
+                                TextStyle(color: Colors.white, fontSize: 14)),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '有效期至 ${getTimeStr(info!.couponEndTime)}',
-                      style: const TextStyle(
-                          color: Colors.white70, fontSize: 11),
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 11),
                     ),
                   ],
                 ),
@@ -877,21 +1237,26 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     return SliverToBoxAdapter(child: widget);
   }
 
-  // 第三行,标题
+  // 第三行,标题(与大淘客网站一致:优先 dtitle 短标题,空才回退 title 长标题)
   Widget buildSliverToBoxAdapterThree({bool isSliver = true}) {
+    final displayTitle = info!.dtitle.trim().isNotEmpty
+        ? info!.dtitle.trim()
+        : info!.title.trim();
     var widget = containerWarp(
       SizedBox(
         width: context.screenWidth,
         child: DrawableStartText(
-          lettersCountOfAfterImage: info!.dtitle.length,
+          key: ValueKey(displayTitle), //标题从长变短时强制重建,避免自绘缓存旧文字
+          lettersCountOfAfterImage: displayTitle.length,
           assetImage: info!.shopType == 1
               ? 'assets/icons/tianmao2.png'
               : 'assets/icons/taobao2.png',
-          text: ' ${info!.title}',
+          text: ' $displayTitle',
           textStyle: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
-              color: context.isDarkModel ? Colors.white : const Color(0xFF222222),
+              color:
+                  context.isDarkModel ? Colors.white : const Color(0xFF222222),
               height: 1.35),
         ),
       ),
@@ -1043,8 +1408,7 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
                     const SizedBox(
                       width: 40,
                       height: 44,
-                      child: CustomPaint(
-                          painter: _RankBannerFeatherPainter()),
+                      child: CustomPaint(painter: _RankBannerFeatherPainter()),
                     ),
                     const SizedBox(width: 6),
                     //白色「查看 >」胶囊:点击跳该品类热销榜
@@ -1090,8 +1454,7 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
             Align(
               alignment: Alignment.centerLeft,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: const BoxDecoration(
                   color: Color(0xFFFFECEC),
                   borderRadius: BorderRadius.all(Radius.circular(12)),
@@ -1188,9 +1551,7 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      fontSize: 12,
-                      color: text,
-                      fontWeight: FontWeight.w500)),
+                      fontSize: 12, color: text, fontWeight: FontWeight.w500)),
             ),
             const Icon(Icons.chevron_right, size: 14, color: Color(0xFFBBBBBB)),
           ],
@@ -1219,8 +1580,7 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
             alignment: Alignment.center,
             children: <Widget>[
               Text('原价¥${_fmtPrice(info!.originalPrice)}',
-                  style: const TextStyle(
-                      color: Colors.grey, fontSize: 14)),
+                  style: const TextStyle(color: Colors.grey, fontSize: 14)),
               // 一整条贯穿的划线(比 TextDecoration.lineThrough 在 Web/部分字体下更连贯)
               Positioned(
                 left: 0,
@@ -1266,7 +1626,9 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
           color: cardBg,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isDark ? Colors.white.withValues(alpha: .08) : const Color(0xFFF0EDF7),
+            color: isDark
+                ? Colors.white.withValues(alpha: .08)
+                : const Color(0xFFF0EDF7),
           ),
         ),
         child: Column(
@@ -1274,7 +1636,8 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
           children: [
             Row(
               children: [
-                Icon(Icons.show_chart, size: 17, color: const Color(0xFF6A4FE0)),
+                Icon(Icons.show_chart,
+                    size: 17, color: const Color(0xFF6A4FE0)),
                 const SizedBox(width: 6),
                 Text('价格走势',
                     style: TextStyle(
@@ -1284,7 +1647,8 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
                 const Spacer(),
                 if (h.isLowest)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFFEBEE),
                       borderRadius: BorderRadius.circular(10),
@@ -1417,7 +1781,8 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
         height: 34,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: scrolled ? Colors.black87.withValues(alpha: .45) : Colors.black45,
+          color:
+              scrolled ? Colors.black87.withValues(alpha: .45) : Colors.black45,
         ),
         child: const Icon(Icons.more_horiz, color: Colors.white, size: 22),
       ),
@@ -1484,7 +1849,8 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
                     ? Colors.black87.withValues(alpha: .45)
                     : Colors.black45,
               ),
-              child: const Icon(Icons.chevron_left, color: Colors.white, size: 26),
+              child:
+                  const Icon(Icons.chevron_left, color: Colors.white, size: 26),
             ),
           ),
         ),
@@ -1505,11 +1871,11 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
                       onTap: tabOnChange,
                       dividerColor: Colors.transparent,
                       isScrollable: true,
-                      labelPadding:
-                          const EdgeInsets.symmetric(horizontal: 22),
-                      labelColor: Theme.of(context).brightness == Brightness.dark
-                          ? Colors.white
-                          : Colors.black87,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 22),
+                      labelColor:
+                          Theme.of(context).brightness == Brightness.dark
+                              ? Colors.white
+                              : Colors.black87,
                       unselectedLabelColor: Colors.grey,
                       labelStyle: const TextStyle(
                           fontSize: 15, fontWeight: FontWeight.w600),
@@ -1620,11 +1986,55 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
             dsrScore: full.dsrScore > 0 ? full.dsrScore : info!.dsrScore,
             sellerId: full.sellerId.isNotEmpty ? full.sellerId : info!.sellerId,
             shopType: full.shopType != 0 ? full.shopType : info!.shopType,
+            //达人推荐文案(酷品推荐无同款线报时展示),列表卡片没有该字段
+            desc: full.desc.trim().isNotEmpty ? full.desc : info!.desc,
+            //标题:列表卡片给的是长 title,详情接口的 dtitle 短标题才与网站一致,
+            //这里回填保证详情页标题区/推荐区都用同一套短标题。
+            dtitle: full.dtitle.trim().isNotEmpty ? full.dtitle : info!.dtitle,
+            title: full.title.trim().isNotEmpty ? full.title : info!.title,
           );
         }
       });
+      //「为你推荐」首选大淘客猜你喜欢接口(比详情 similarList 更相关),失败再按标题兜底
+      _loadSimilarRecommend(widget.goodsId);
+      if (similarGoods.isEmpty) {
+        final t = info?.dtitle.trim().isNotEmpty == true
+            ? info!.dtitle
+            : info?.title ?? '';
+        _loadFallbackRecommend(t);
+      }
     } catch (_) {
-      //库外商品/网络异常:保持卡片数据,领取按钮会提示商品信息加载中
+      //库外商品/网络异常:保持卡片数据,点击领取时静默补拉链接后跳淘宝
+      final t = info?.dtitle.trim().isNotEmpty == true
+          ? info!.dtitle
+          : info?.title ?? '';
+      _loadFallbackRecommend(t);
+    }
+  }
+
+  ///CMS 到手价比价:openapi 券后价只算券,不含淘宝平台促销(如超级立减),
+  ///官网/CMS 的 actualPrice 才是用户真实到手价(例:润丝丹 69-20立减-30券=19,openapi 只有 39)。
+  ///CMS 更低时用它覆盖显示,价格与官网一致;CMS 更贵/失败则保持原价不动。
+  Future<void> _alignCheapestPrice() async {
+    final gid = widget.goodsId.trim();
+    if (gid.isEmpty) return;
+    try {
+      final cms = await MyNewApiByCmsGoodsDetails.fetch(gid);
+      if (!mounted || cms == null) return;
+      final cur = info;
+      if (cur == null) return;
+      final cmsPrice = cms.actualPrice;
+      if (cmsPrice <= 0 || cmsPrice >= cur.actualPrice) return;
+      setState(() {
+        info = cur.copyWith(
+          actualPrice: cmsPrice,
+          originalPrice:
+              cms.originalPrice > 0 ? cms.originalPrice : cur.originalPrice,
+          couponPrice: cms.couponPrice > 0 ? cms.couponPrice : cur.couponPrice,
+        );
+      });
+    } catch (_) {
+      //比价失败静默忽略,保持 openapi 券后价
     }
   }
 
@@ -1643,6 +2053,8 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
       if (widget.goodsId.isNotEmpty) {
         _refillDetailInBackground();
       }
+      //比价取低:CMS 到手价(含平台促销)低于列表价时覆盖显示
+      _alignCheapestPrice();
       return 'success';
     }
     try {
@@ -1665,6 +2077,11 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
         _loadPriceHistory();
         final t = info!.dtitle.trim().isNotEmpty ? info!.dtitle : info!.title;
         _loadOffer(t);
+        //比价取低:CMS 到手价(含平台促销)低于 openapi 券后价时覆盖显示
+        _alignCheapestPrice();
+        //「为你推荐」首选大淘客猜你喜欢接口,similarList 仅作即时占位
+        _loadSimilarRecommend(widget.goodsId);
+        if (similarGoods.isEmpty) _loadFallbackRecommend(t);
       }
       return 'success';
     } catch (e) {
@@ -1728,8 +2145,7 @@ class _SimilarGoodsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        NavigatorUtil.gotoGoodsDetailPage(
-            context, product.id.toString(),
+        NavigatorUtil.gotoGoodsDetailPage(context, product.id.toString(),
             newViewPage: true, product: product);
       },
       child: Container(
@@ -1956,8 +2372,8 @@ class _BuyHistoryTickerState extends State<BuyHistoryTicker> {
                   errorBuilder: (_, __, ___) => Container(
                     color: Colors.grey.shade500,
                     alignment: Alignment.center,
-                    child: const Icon(Icons.person,
-                        size: 14, color: Colors.white),
+                    child:
+                        const Icon(Icons.person, size: 14, color: Colors.white),
                   ),
                 ),
               ),
@@ -1998,7 +2414,8 @@ class _PriceTrendPainter extends CustomPainter {
     final span = (max - min).abs() < 0.01 ? 1.0 : (max - min);
     const padY = 8.0;
     final usableH = size.height - padY * 2;
-    final dx = points.length > 1 ? size.width / (points.length - 1) : size.width;
+    final dx =
+        points.length > 1 ? size.width / (points.length - 1) : size.width;
     Offset pos(int i) {
       final y = padY + (1 - (points[i] - min) / span) * usableH;
       return Offset(i * dx, y);
@@ -2053,5 +2470,7 @@ class _PriceTrendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PriceTrendPainter old) =>
-      old.points != points || old.lineColor != lineColor || old.isDark != isDark;
+      old.points != points ||
+      old.lineColor != lineColor ||
+      old.isDark != isDark;
 }

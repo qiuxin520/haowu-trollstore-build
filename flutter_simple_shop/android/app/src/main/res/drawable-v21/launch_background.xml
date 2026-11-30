@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 21+ 覆盖层：此前是 ?android:colorBackground（深色模式下纯黑），
+     会覆盖 drawable/launch_background.xml 导致品牌开屏不生效。
+     现与基础版本保持一致：白底 + 品牌开屏图铺满。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@android:color/white" />
+    <item>
+        <bitmap
+            android:gravity="fill"
+            android:src="@drawable/splash" />
+    </item>
+</layer-list>

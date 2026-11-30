@@ -203,12 +203,11 @@ part 'index_page/new/component/products.dart';
 
 part 'index_page/new/component/two_column_comm.dart';
 
+part 'index_page/new/component/xianbao_price.dart';
 
 part 'index_page/new/index.dart';
 
 part 'index_page/new/index_riverpod.dart';
-
-
 
 part 'index_page/public_widget_style.dart';
 
@@ -254,7 +253,6 @@ part 'panic_buying/repository.dart';
 
 part 'panic_buying/view.dart';
 
-
 part 'search/component/helper_show.dart';
 
 part 'search/component/key_worlds.dart';
@@ -282,7 +280,6 @@ part 'user_home_page/login/login_page.dart';
 part 'user_home_page/login/register_page.dart';
 
 part 'user_home_page/new/my_sliver_appbar.dart';
-
 
 part 'user_home_page/order/my_order.dart';
 

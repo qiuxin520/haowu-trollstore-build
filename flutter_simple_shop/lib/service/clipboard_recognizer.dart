@@ -89,13 +89,29 @@ class ClipboardRecognizer {
   static Future<void> _parseAndPrompt(
       BuildContext context, String text) async {
     try {
-      final goods = await MyNewApiByTbParseContent().request(
+      var goods = await MyNewApiByTbParseContent().request(
         RequestParams(
           showDefaultLoading: false,
           data: <String, dynamic>{'content': text},
         ),
       );
       if (!goods.hasGoods) return;
+      //识别查券增强:万能解析只给商品id,没有价格。用同一个加密 goodsId
+      //查大淘客单品详情,补全券后价/原价/券额/月销/店铺,弹窗直接展示。
+      //详情失败不影响弹商品卡,价格留空兜底。
+      if (goods.goodsId.isNotEmpty) {
+        try {
+          final detail = await MyNewApiByTbDetail()
+              .request(RequestParams(
+                showDefaultLoading: false,
+                data: <String, dynamic>{'goodsId': goods.goodsId},
+              ))
+              .timeout(const Duration(seconds: 6));
+          goods = goods.mergeDetail(detail);
+        } catch (_) {
+          //静默:详情接口异常时仍用解析结果弹卡片
+        }
+      }
       _lastPromptedText = text;
       if (!context.mounted) return;
       _showGoodsPrompt(context, goods);
@@ -214,7 +230,7 @@ class ClipboardRecognizer {
                             ],
                           ),
                           const SizedBox(height: 6),
-                          Text('您是否要打开以下商品',
+                          Text('已为你查到券后价，打开更划算',
                               style: TextStyle(
                                   color: Colors.white.withValues(alpha: 0.9),
                                   fontSize: 13)),
@@ -260,23 +276,89 @@ class ClipboardRecognizer {
                                       color: Colors.black87,
                                       height: 1.3),
                                 ),
-                                //上游解析多数场景无价格,有才显示
+                                const SizedBox(height: 6),
+                                //券后价:大淘客单品详情补全,和原价一起展示
                                 if (goods.couponPrice > 0) ...[
-                                  const SizedBox(height: 8),
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.baseline,
+                                    textBaseline: TextBaseline.alphabetic,
+                                    children: [
+                                      const Text('券后',
+                                          style: TextStyle(
+                                              color: pink,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600)),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                          '¥${goods.couponPrice.toStringAsFixed(2)}',
+                                          style: const TextStyle(
+                                              color: pink,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 21)),
+                                      if (goods.originalPrice >
+                                          goods.couponPrice) ...[
+                                        const SizedBox(width: 6),
+                                        Text(
+                                            '¥${goods.originalPrice.toStringAsFixed(2)}',
+                                            style: const TextStyle(
+                                                color: Colors.grey,
+                                                fontSize: 11,
+                                                decoration:
+                                                    TextDecoration.lineThrough)),
+                                      ],
+                                    ],
+                                  ),
+                                ] else ...[
+                                  const Text('券后价以页面为准',
+                                      style: TextStyle(
+                                          color: Colors.grey, fontSize: 12)),
+                                ],
+                                //券面额与门槛
+                                if (goods.couponAmount > 0) ...[
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                            color: const Color(0xFFFFECEF),
+                                            borderRadius:
+                                                BorderRadius.circular(4)),
+                                        child: Text(
+                                            '券 ¥${goods.couponAmount.toStringAsFixed(0)}',
+                                            style: const TextStyle(
+                                                color: pink,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600)),
+                                      ),
+                                      if (goods.couponCondition.isNotEmpty) ...[
+                                        const SizedBox(width: 6),
+                                        Text('满${goods.couponCondition}可用',
+                                            style: const TextStyle(
+                                                color: Colors.grey,
+                                                fontSize: 11)),
+                                      ],
+                                    ],
+                                  ),
+                                ],
+                                //店铺与月销
+                                if (goods.shopName.isNotEmpty ||
+                                    goods.monthSales.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
                                   Text(
-                                      '券后 ¥${goods.couponPrice.toStringAsFixed(2)}',
-                                      style: const TextStyle(
-                                          color: pink,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 16)),
-                                ] else if (goods.actualPrice > 0) ...[
-                                  const SizedBox(height: 8),
-                                  Text(
-                                      '¥${goods.actualPrice.toStringAsFixed(2)}',
-                                      style: const TextStyle(
-                                          color: pink,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 16)),
+                                    [
+                                      if (goods.shopName.isNotEmpty)
+                                        goods.shopName,
+                                      if (goods.monthSales.isNotEmpty)
+                                        '月销${goods.monthSales}',
+                                    ].join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.grey, fontSize: 11),
+                                  ),
                                 ],
                               ],
                             ),

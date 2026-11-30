@@ -59,7 +59,9 @@ class Suggest extends ConsumerWidget {
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
                     child: Column(
                       children:
-                          list.map((e) => _renderItem(e, context, ref)).toList(),
+                          list.asMap().entries
+                              .map((en) => _renderItem(en.value, en.key + 1, context, ref))
+                              .toList(),
                     ),
                   );
                 },
@@ -113,9 +115,9 @@ class Suggest extends ConsumerWidget {
     );
   }
 
-  Widget _renderItem(
-      HotSearchWorlds item, BuildContext context, WidgetRef ref) {
-    final rank = item.rankNum ?? 0;
+  Widget _renderItem(HotSearchWorlds item, int rank, BuildContext context, WidgetRef ref) {
+    //上游 rankNum 字段本身乱序(4/3倒置、11/10倒置、甚至重复17),且列表已按
+    //hotValue 严格降序,直接用列表位置作为名次,显示 1,2,3... 连续正确。
     final keyword = (item.theme?.isNotEmpty ?? false)
         ? item.theme!
         : (item.words ?? '');

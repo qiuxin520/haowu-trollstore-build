@@ -1,5 +1,5 @@
 name: demo1
-version: 1.0.7+117
+version: 1.0.10+120
 
 
 dependencies:
@@ -114,3 +114,12 @@ dependency_overrides:
   path_provider:
     path: third_party/path_provider
   path: 1.9.0
+  # ---- HAP 构建临时 overrides(构建后删除) ----
+  device_info_plus_ohos:
+    path: third_party/ohos_plugins/device_info_plus_ohos-0.0.8
+  image_editor_ohos:
+    path: third_party/ohos_plugins/image_editor_ohos-0.0.9
+  path_provider_ohos:
+    path: third_party/ohos_plugins/path_provider_ohos
+  saver_gallery:
+    path: third_party/ohos_plugins/saver_gallery-4.1.2

@@ -4,10 +4,13 @@ part of '../index.dart';
 enum SearchSortType {
   /// 人气:大淘客原样置顶 + 其他源追加
   popularity,
+
   /// 热销:月销量降序
   sales,
+
   /// 价格升序
   priceAsc,
+
   /// 价格降序
   priceDesc,
 }
@@ -21,8 +24,10 @@ class SearchRepository extends MyLoadingModel<ProductModel> {
 
   /// 当前页码(从1开始)
   int _page = 1;
+
   /// 服务端是否还有下一页
   bool _serverHasMore = true;
+
   /// 首次请求是否已完成(完成前 hasMore 必须为 true,否则首次加载会被框架跳过)
   bool _fetched = false;
 
@@ -71,8 +76,27 @@ class SearchRepository extends MyLoadingModel<ProductModel> {
       // 新一批(刷新/排序变更):清空旧数据
       clear();
     }
-    for (final card in result.list) {
-      add(card.toProduct());
+    //同款去重:一模一样的商品(主图O1CN或标题相同)常带不同券,只保留券额最大的那条,
+    //避免「同一个商品券30/券60都列出来、价格看着差很多」。
+    final products = result.list.map((c) => c.toProduct()).toList();
+    final deduped = <ProductModel>[];
+    final indexByKey = <String, int>{};
+    for (final p in products) {
+      final pic = RegExp(r'(O1CN[0-9A-Za-z]+)').firstMatch(p.mainPic)?.group(1);
+      final title = (p.dtitle.isNotEmpty ? p.dtitle : p.title)
+          .replaceAll(RegExp(r'\s'), '');
+      final key = pic ?? title;
+      final idx = indexByKey[key];
+      if (idx == null) {
+        indexByKey[key] = deduped.length;
+        deduped.add(p);
+      } else if (p.couponPrice > deduped[idx].couponPrice) {
+        //同款但券更大:替换保留这条
+        deduped[idx] = p;
+      }
+    }
+    for (final p in deduped) {
+      add(p);
     }
     _serverHasMore = result.hasMore;
     _fetched = true;

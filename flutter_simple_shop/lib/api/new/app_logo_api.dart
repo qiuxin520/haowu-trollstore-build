@@ -33,6 +33,14 @@ class AppLogoConfigItem {
 
   bool get isDefault => title.isEmpty && logoUrl.isEmpty;
 
+  ///头部自定义色是否为浅色(浅色背景要把 Logo/分类/引导条文字换成深色,否则看不清)。
+  ///用相对亮度阈值判断:#F6F6F6 这类浅灰白约 0.9,默认红约 0.2。
+  bool get isLightHeader {
+    final c = headerColorValue;
+    if (c == null) return false;
+    return c.computeLuminance() > 0.6;
+  }
+
   ///解析 hex 颜色(#RRGGBB / #AARRGGBB),失败返回 null
   Color? get headerColorValue {
     final raw = headerColor.trim();
@@ -61,7 +69,8 @@ class MyNewApiByAppLogo extends MyBaseApi<AppLogoConfigItem> {
     final cached = _cache;
     if (cached != null) return cached;
     try {
-      final item = await MyNewApiByAppLogo().request(const RequestParams(showDefaultLoading: false));
+      final item = await MyNewApiByAppLogo()
+          .request(const RequestParams(showDefaultLoading: false));
       _cache = item;
       return item;
     } catch (e) {
@@ -71,8 +80,7 @@ class MyNewApiByAppLogo extends MyBaseApi<AppLogoConfigItem> {
 
   @override
   AppLogoConfigItem covertToModel(DartTypeModel data, RequestParams param) {
-    if (jsonFieldOf(data, 'data')
-        case final Map<String, dynamic> map) {
+    if (jsonFieldOf(data, 'data') case final Map<String, dynamic> map) {
       return AppLogoConfigItem.fromJson(map);
     }
     return fallback;

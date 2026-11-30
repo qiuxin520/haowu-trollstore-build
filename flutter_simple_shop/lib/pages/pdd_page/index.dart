@@ -17,7 +17,13 @@ import '../../widgets/platform_channel_header.dart';
 /// 商品点击先走 /api/hdk/convert 转成带自己 pddPid 的推广短链,再唤起拼多多App,
 /// 未装App时用浏览器打开 p.pinduoduo.com 短链(会自动唤起 App)。
 class PddPage extends StatefulWidget {
-  const PddPage({super.key});
+  ///活动入口(如首页banner「拼多多低价爆款」)跳转进来的初始筛选。
+  ///传 'tag:16' 等则进入后直接展示对应活动商品,配合独立页面栈实现"点击跳转"体验。
+  final String? initialTag;
+  ///独立活动页标题(顶部header显示),空=平台频道默认头部
+  final String? activityTitle;
+
+  const PddPage({super.key, this.initialTag, this.activityTitle});
 
   @override
   State<PddPage> createState() => _PddPageState();
@@ -30,9 +36,18 @@ class _PddPageState extends State<PddPage> {
   List<PddCategory> _categories = [];
   List<PddBanner> _banners = [];
   String _selectedId = '0';
+  bool get _isActivityPage => widget.activityTitle != null && widget.activityTitle!.isNotEmpty;
   bool _loadingCates = true;
   int _bannerIndex = 0;
   double _bannerDownX = 0;
+  bool _bannerMouseDragged = false;
+  final PageController _bannerController = PageController();
+
+  @override
+  void dispose() {
+    _bannerController.dispose();
+    super.dispose();
+  }
 
   ///参考站拼多多功能图标行(本地打包,避免依赖外部CDN)
   ///第3项是后端 getChoiceness 的 activity_tags 值(抓包参考站真实参数)
@@ -47,6 +62,9 @@ class _PddPageState extends State<PddPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialTag != null && widget.initialTag!.isNotEmpty) {
+      _selectedId = widget.initialTag!;
+    }
     _loadCategories();
     _loadBanners();
   }
@@ -80,10 +98,13 @@ class _PddPageState extends State<PddPage> {
       backgroundColor: dark ? const Color(0xFF121212) : const Color(0xFFF5F6F9),
       body: Column(
         children: [
-          // 顶部导航(参考站原生头部:返回+拼多多logo+搜索框)
-          const PlatformChannelHeader(
-              logoAsset: 'assets/images/channel/logo_pdd_head.png',
-              platformKey: 'pdd'),
+          // 顶部导航(活动入口进来显示独立标题,否则平台频道默认头部)
+          if (_isActivityPage)
+            _activityHeader()
+          else
+            const PlatformChannelHeader(
+                logoAsset: 'assets/images/channel/logo_pdd_head.png',
+                platformKey: 'pdd'),
           // 分类tab(精选 + 官方分类,横向滚动)
           Container(
             color: dark ? const Color(0xFF121212) : Colors.white,
@@ -108,23 +129,32 @@ class _PddPageState extends State<PddPage> {
           Expanded(
             child: ListView(
               children: [
-                // 万人团banner轮播(参考站 type=1 banners)
-                if (_banners.isNotEmpty) _bannerCarousel(dark),
-                // 功能图标行(参考站5宫格)
-                Container(
-                  color: dark ? const Color(0xFF1D1D1D) : Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      for (final f in _funcIcons) _funcItem(f.$1, f.$2, f.$3, dark),
-                    ],
+                //活动独立页不显示频道轮的banner/功能图标,直接展示活动商品
+                if (!_isActivityPage) ...[
+                  // 万人团banner轮播(参考站 type=1 banners)
+                  if (_banners.isNotEmpty) _bannerCarousel(dark),
+                  // 功能图标行(参考站5宫格)
+                  Container(
+                    color: dark ? const Color(0xFF1D1D1D) : Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        for (final f in _funcIcons)
+                          _funcItem(f.$1, f.$2, f.$3, dark),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                // 商品列表(固定高度内嵌,跟随外层滚动)
+                  const SizedBox(height: 8),
+                ],
+                // 商品列表(活动页撑满整屏高度)
                 SizedBox(
-                  height: MediaQuery.of(context).size.height * 0.62,
+                  height: _isActivityPage
+                      ? MediaQuery.of(context).size.height -
+                          MediaQuery.of(context).padding.top -
+                          48 -
+                          44
+                      : MediaQuery.of(context).size.height * 0.62,
                   child: _PddListView(
                     key: ValueKey('pdd-$_selectedId'),
                     catId: _selectedId,
@@ -138,16 +168,69 @@ class _PddPageState extends State<PddPage> {
     );
   }
 
-  ///万人团banner:参考站横幅轮播图,点击跳对应活动(万人团/热销爆款用elite_id筛选)
+  ///活动独立页头部:返回 + 活动标题(居中)
+  Widget _activityHeader() {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: double.infinity,
+      color: dark ? const Color(0xFF1D1D1D) : Colors.white,
+      padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top),
+      child: SizedBox(
+        width: double.infinity,
+        height: 48,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Positioned(
+              left: 6,
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                icon: Icon(Icons.arrow_back_ios_new,
+                    size: 20, color: dark ? Colors.white70 : const Color(0xFF222222)),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+            Text(widget.activityTitle ?? '活动',
+                style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    color: dark ? Colors.white : const Color(0xFF222222))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  ///万人团banner:参考站横幅轮播图,点击进入对应的活动独立页(佣金绑自己PID)
   Widget _bannerCarousel(bool dark) {
     final count = _banners.length;
     return Column(
       children: [
         //PageView会吞掉内部tap手势,用外层Listener监听指针抬起(未滑动才算点击)
         Listener(
-          onPointerDown: (e) => _bannerDownX = e.position.dx,
+          onPointerDown: (e) {
+            _bannerDownX = e.position.dx;
+            _bannerMouseDragged = false;
+          },
+          onPointerMove: (e) {
+            // Web端鼠标拖拽翻页(触摸由PageView原生处理,这里只处理鼠标)
+            if (e.kind.name == 'mouse' &&
+                e.buttons != 0 &&
+                !_bannerMouseDragged) {
+              final dx = e.position.dx - _bannerDownX;
+              if (dx.abs() > 40) {
+                _bannerMouseDragged = true;
+                final next = (_bannerIndex + (dx < 0 ? 1 : -1) + count) % count;
+                _bannerController.animateToPage(next,
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.ease);
+              }
+            }
+          },
           onPointerUp: (e) {
-            if ((e.position.dx - _bannerDownX).abs() < 10) {
+            if (!_bannerMouseDragged &&
+                (e.position.dx - _bannerDownX).abs() < 10) {
               final b = _banners[_bannerIndex % count];
               // eliteId=xxx 或纯数字link(如16)都作为activity_tags筛选
               final m = RegExp(r'eliteId=(\d+)').firstMatch(b.link);
@@ -155,7 +238,15 @@ class _PddPageState extends State<PddPage> {
                   (RegExp(r'^\d+$').hasMatch(b.link.trim())
                       ? b.link.trim()
                       : '');
-              if (tag.isNotEmpty) setState(() => _selectedId = 'tag:$tag');
+              if (tag.isNotEmpty) {
+                //与参考站一致:点击banner进入独立活动页(原URL跳网页,这里跳APP原生页,佣金绑自己PID)
+                Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => PddPage(
+                    activityTitle: b.title.isNotEmpty ? b.title : '拼多多活动',
+                    initialTag: 'tag:$tag',
+                  ),
+                ));
+              }
             }
           },
           child: ClipRRect(
@@ -164,6 +255,7 @@ class _PddPageState extends State<PddPage> {
               width: double.infinity,
               height: 180,
               child: PageView.builder(
+                controller: _bannerController,
                 itemCount: count,
                 onPageChanged: (i) => setState(() => _bannerIndex = i),
                 itemBuilder: (ctx, i) => Image.asset(
@@ -181,15 +273,26 @@ class _PddPageState extends State<PddPage> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             for (var i = 0; i < count; i++)
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: i == _bannerIndex % count ? 14 : 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: i == _bannerIndex % count
-                      ? _theme
-                      : Colors.grey.shade400,
-                  borderRadius: BorderRadius.circular(3),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _bannerController.animateToPage(
+                  i,
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.ease,
+                ),
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 3),
+                  width: (i == _bannerIndex % count ? 14 : 6) + 6,
+                  height: 18,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: i == _bannerIndex % count
+                          ? _theme
+                          : Colors.grey.shade400,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
                 ),
               ),
           ],

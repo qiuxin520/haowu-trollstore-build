@@ -159,8 +159,7 @@ class XbV5Item {
   }
 
   ///去重键:优先线报 id,退回 productId+时间
-  String get uniqueKey =>
-      id > 0 ? 'id$id' : '$productId|$createTime';
+  String get uniqueKey => id > 0 ? 'id$id' : '$productId|$createTime';
 
   ///展示文案:优先取第一段种草文案(materialShow type=1),没有就退回 title
   ///顺带清掉"[淘宝请转链]"这类占位符,让文案更干净
@@ -193,6 +192,39 @@ class MyNewApiByXianbaoV5 extends MyBaseApi<List<XbV5Item>> {
   }
 }
 
+///大淘客CMS商品详情(运营站模板站同源接口)。
+///actualPrice 是含平台促销(如超级立减)的最终到手价,比 openapi product-detail-all
+///的券后价(只算券)更低更准——详情页用它比价取低,让 App 价格和官网一致。
+class MyNewApiByCmsGoodsDetails extends MyBaseApi<Product> {
+  MyNewApiByCmsGoodsDetails()
+      : super('/tkapi/api/v1/dtk/apis/cms-goods-details',
+            httpMethod: HttpMethod.get);
+
+  ///按商品数字ID(或加密goodsSign)静默拉取,失败返回 null 不影响主流程。
+  static Future<Product?> fetch(String goodsId) async {
+    if (goodsId.trim().isEmpty) return null;
+    try {
+      return await MyNewApiByCmsGoodsDetails().request(RequestParams(
+        showDefaultLoading: false,
+        showErrorMsg: false,
+        data: <String, dynamic>{'id': goodsId.trim()},
+      ));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Product covertToModel(DartTypeModel data, RequestParams param) {
+    final raw = jsonFieldOf(data, 'data');
+    final value = raw is String ? jsonDecode(raw) : raw;
+    if (value is! Map) {
+      throw const BaseApiException.businessException(message: '获取CMS详情失败');
+    }
+    return Product.fromJson(Map<String, dynamic>.from(value));
+  }
+}
+
 /// ==== 好单库实时线报(底栏"优惠线报"数据源) ====
 
 ///好单库线报条目(服务端 /api/hdk/xianbao 转发 wire_report)
@@ -207,6 +239,10 @@ class HdkXianbaoItem {
   final int isSuper; //是否超级线报
   final int platformNum; //平台编号:1淘宝 2京东 3旅行/飞猪(服务端透传)
 
+  ///转链来源:'hdk'=好单库(默认),'dtk'=大淘客。
+  ///大淘客线报适配进来时设为 dtk,服务端 convert 严格按来源分发、互不回退。
+  final String linkSource;
+
   const HdkXianbaoItem({
     required this.content,
     required this.image,
@@ -217,6 +253,7 @@ class HdkXianbaoItem {
     required this.wireId,
     this.isSuper = 0,
     this.platformNum = 0,
+    this.linkSource = 'hdk',
   });
 
   factory HdkXianbaoItem.fromJson(dynamic json) {
@@ -256,7 +293,8 @@ class HdkXianbaoItem {
   ///含链接的行转成"马上抢"按钮;服务端标记(@@HDK_ITEM:动态ID@@)转成按itemid转链的"马上抢";
   ///标记无论独占一行还是被拼在正文后面都会被剥离,绝不会出现在文案里
   ///其余为普通文本行
-  List<({String text, List<String> urls, List<String> itemIds})> get contentLines {
+  List<({String text, List<String> urls, List<String> itemIds})>
+      get contentLines {
     final out = <({String text, List<String> urls, List<String> itemIds})>[];
     for (final line in showText.split('\n')) {
       final itemIds = _itemTagRe
@@ -297,9 +335,10 @@ class HdkXianbaoItem {
     for (final id in ids) {
       var link = '';
       try {
-        final r = await MyNewApiByHdkConvert().request(R(showDefaultLoading: false, data: {
+        final r = await MyNewApiByHdkConvert()
+            .request(R(showDefaultLoading: false, data: {
           'itemid': id,
-          'source': 'hdk',
+          'source': linkSource,
         }));
         // 优先用淘口令（￥xxxx￥，微信里复制后打开淘宝自动跳转），其次自建短链、长链
         link = r.tkl.isNotEmpty
@@ -386,9 +425,8 @@ class MyNewApiByHdkXianbao extends MyBaseApi<List<HdkXianbaoItem>> {
     if (raw is! Map) return const [];
     lastMinId = int.tryParse('${raw['min_id'] ?? 1}') ?? 1;
     final list = (raw['data'] as List? ?? const []);
-    return List<HdkXianbaoItem>.from(list
-        .map(HdkXianbaoItem.fromJson)
-        .where((e) => e.showText.isNotEmpty));
+    return List<HdkXianbaoItem>.from(
+        list.map(HdkXianbaoItem.fromJson).where((e) => e.showText.isNotEmpty));
   }
 }
 
@@ -488,7 +526,8 @@ class HdkFindItem {
   }
 
   ///去重键
-  String get uniqueKey => itemid.isNotEmpty ? 'i$itemid' : '$title|$publishTime';
+  String get uniqueKey =>
+      itemid.isNotEmpty ? 'i$itemid' : '$title|$publishTime';
 
   ///展示文案:$emoji表情[n]$占位换成空格,\r\n 换成真换行
   String get showText {
@@ -670,6 +709,7 @@ class MyNewApiByHdkSubject extends MyBaseApi<HdkSubjectPage> {
     return HdkSubjectPage(subjects: subjects, nextMinId: nextMinId);
   }
 }
+
 ///data 为上游原文 JSON 字符串,内层 {code,data:{list:[...]}}
 class MyNewApiByChoiceGoods extends MyBaseApi<List<Product>> {
   MyNewApiByChoiceGoods() : super('/tkapi/api/v1/dtk/apis/choice-goods');
@@ -747,8 +787,8 @@ class MyNewApiByHdkConvert extends MyBaseApi<HdkConvertResult> {
 /// 返回空字符串表示转链失败,调用方自行兜底。
 Future<String> convertCrossPlatformLink(String originalUrl,
     {String convertKey = ''}) async {
-  final r = await convertCrossPlatformLinkResult(originalUrl,
-      convertKey: convertKey);
+  final r =
+      await convertCrossPlatformLinkResult(originalUrl, convertKey: convertKey);
   return r.url;
 }
 
@@ -775,14 +815,44 @@ Future<HdkConvertResult> convertCrossPlatformLinkResult(String originalUrl,
 ///type 'String' is not a subtype of 'num',解析前需把这类字段修正为数值。
 ///注意只按字段名精确转换,sellerId/couponConditions 等 String 字段即使值是数字也保持字符串。
 const _productNumFields = {
-  'tbcid', 'shipPercent', 'freeshipRemoteDistrict', 'yunfeixian',
-  'goldSellers', 'haitao', 'discounts', 'serviceScore', 'id', 'brand',
-  'subdivisionId', 'dsrScore', 'dailySales', 'shopLevel', 'couponTotalNum',
-  'descScore', 'shipScore', 'couponReceiveNum', 'shopType', 'cid',
-  'commissionRate', 'originalPrice', 'actualPrice', 'quanMLink', 'monthSales',
-  'subdivisionRank', 'hzQuanOver', 'isSubdivision', 'directCommissionType',
-  'servicePercent', 'commissionType', 'directCommission', 'twoHoursSales',
-  'dsrPercent', 'estimateAmount', 'couponPrice', 'activityType', 'hotPush',
+  'tbcid',
+  'shipPercent',
+  'freeshipRemoteDistrict',
+  'yunfeixian',
+  'goldSellers',
+  'haitao',
+  'discounts',
+  'serviceScore',
+  'id',
+  'brand',
+  'subdivisionId',
+  'dsrScore',
+  'dailySales',
+  'shopLevel',
+  'couponTotalNum',
+  'descScore',
+  'shipScore',
+  'couponReceiveNum',
+  'shopType',
+  'cid',
+  'commissionRate',
+  'originalPrice',
+  'actualPrice',
+  'quanMLink',
+  'monthSales',
+  'subdivisionRank',
+  'hzQuanOver',
+  'isSubdivision',
+  'directCommissionType',
+  'servicePercent',
+  'commissionType',
+  'directCommission',
+  'twoHoursSales',
+  'dsrPercent',
+  'estimateAmount',
+  'couponPrice',
+  'activityType',
+  'hotPush',
 };
 
 ///把 map 中「声明为 num 但值是字符串」的字段修正为数值
@@ -804,8 +874,8 @@ List<Product> parseDtkProductList(DartTypeModel data) {
   if (j is String && j.isNotEmpty) j = jsonDecode(j);
   final list = j is List ? j : (j is Map ? (j['list'] ?? j['data']) : null);
   if (list is List && list.isNotEmpty) {
-    return List<Product>.from(
-        list.map((e) => Product.fromJson(e is Map ? normalizeProductNumFields(e) : e)));
+    return List<Product>.from(list.map(
+        (e) => Product.fromJson(e is Map ? normalizeProductNumFields(e) : e)));
   }
   return [];
 }
@@ -859,8 +929,7 @@ class ShopConvertResult {
 }
 
 class MyNewApiByShopConvert extends MyBaseApi<ShopConvertResult> {
-  MyNewApiByShopConvert()
-      : super('/tkapi/api/v1/dtk/apis/shop-convert');
+  MyNewApiByShopConvert() : super('/tkapi/api/v1/dtk/apis/shop-convert');
 
   @override
   ShopConvertResult covertToModel(DartTypeModel data, RequestParams param) {

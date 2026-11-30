@@ -1,0 +1,186 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- 不申请定位权限:H5 活动页按网络(IP)定位,剔除依赖库合并进来的定位权限 -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+
+    <!-- 不申请相机/闪光灯权限:App 只从相册选图,不拍照、不录像。
+         tools:node="remove" 兜底剔除任何依赖库合并进来的同名权限。
+         注意:RECORD_AUDIO 保留,AI 语音输入需要。 -->
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
+    <uses-permission android:name="android.permission.FLASHLIGHT" tools:node="remove" />
+
+    <!-- App 内更新:允许调起系统安装程序安装下载好的 APK -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 11+ 包可见性声明:检测并唤起淘宝APP。
+         原生显式包名唤端用 getPackageInfo / resolveActivity 判断手淘是否安装,
+         只有 intent 声明不够(过滤后返回 NameNotFoundException),必须显式声明包名。 -->
+    <queries>
+        <package android:name="com.taobao.taobao" />
+        <package android:name="com.tmall.wireless" />
+        <package android:name="com.taobao.litetao" />
+        <package android:name="com.eg.android.AlipayGphone" />
+        <!-- 非淘宝系商品卡唤端：Android 11+ 必须显式声明包可见性 -->
+        <package android:name="com.jingdong.app.mall" />
+        <package android:name="com.xunmeng.pinduoduo" />
+        <package android:name="com.achievo.vipshop" />
+        <!-- 外卖 CPS:美团/饿了么包可见性 -->
+        <package android:name="com.sankuai.meituan" />
+        <package android:name="me.ele" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="taobao" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tmall" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="openapp.jdmobile" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="openjd" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="pinduoduo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="vipshop" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="imeituan" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="eleme" />
+        </intent>
+        <!-- 淘宝闪购 deeplink 用 tbopen:// 拉起手淘 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tbopen" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
+    <application
+            android:name="shop.itbug.demo1.HaowuanliApplication"
+            android:icon="@mipmap/ic_launcher"
+            android:label="好物安利"
+            tools:replace="android:label"
+            android:networkSecurityConfig="@xml/network_security_config">
+        <activity
+                android:name="shop.itbug.demo1.MainActivity"
+                android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+                android:exported="true"
+                android:hardwareAccelerated="true"
+                android:launchMode="singleTop"
+                android:theme="@style/LaunchTheme"
+                android:windowSoftInputMode="adjustResize"
+
+                >
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- 百川 SDK 唤端回跳 scheme（appKey 35529610） -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tbopen35529610" />
+            </intent-filter>
+
+            <!-- 淘宝「返回小把手」回跳:
+                 唤起淘宝时在链接上带 backUrl=haowuanli://back，淘宝 App 内点小把手
+                 会以 ACTION_VIEW + CATEGORY_DEFAULT 唤起该 scheme,命中本 Activity;
+                 launchMode=singleTop,不会新建实例,直接回到离开前的页面。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="haowuanli" android:host="back" />
+            </intent-filter>
+
+            <meta-data
+                    android:name="io.flutter.app.android.SplashScreenUntilFirstFrame"
+                    android:value="true" />
+            <meta-data
+                    android:name="io.flutter.embedding.android.SplashScreenDrawable"
+                    android:resource="@drawable/launch_background" />
+        </activity>
+        <meta-data
+                android:name="flutterEmbedding"
+                android:value="2" />
+
+        <!-- 百川 aar 内组件未声明 android:exported（Android 12+ 合并校验强制要求），
+             此处重声明补全属性，aar 自带 intent-filter 照常合并。 -->
+        <service
+                android:name="com.alibaba.triver.TRACCSService"
+                android:exported="false"
+                tools:node="merge">
+            <intent-filter>
+                <action android:name="com.taobao.accs.intent.action.RECEIVE" />
+            </intent-filter>
+        </service>
+        <activity
+                android:name="com.alibaba.alibclinkpartner.smartlink.ALPEntranceActivity"
+                android:exported="true"
+                tools:node="merge">
+            <intent-filter>
+                <action android:name="com.alibaba.intent.action.GETWAY" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tbopen" android:host="linkpartner" android:pathPrefix="/entrance" />
+            </intent-filter>
+        </activity>
+        <activity
+                android:name="com.taobao.avplayer.playercontrol.hiv.DialogActivity"
+                android:exported="false"
+                tools:node="merge">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" android:host="hiv.taobao.com" android:path="/dialog" />
+                <data android:scheme="https" android:host="hiv.taobao.com" android:path="/dialog" />
+            </intent-filter>
+        </activity>
+        <receiver
+                android:name="com.alibaba.alibclogin.listener.LoginBroadcastReceiver"
+                android:exported="false"
+                tools:node="merge">
+            <intent-filter>
+                <action android:name="NOTIFY_LOGIN_SUCCESS" />
+                <action android:name="NOTIFY_LOGIN_FAILED" />
+                <action android:name="NOTIFY_LOGIN_CANCEL" />
+                <action android:name="NOTIFY_LOGOUT" />
+            </intent-filter>
+        </receiver>
+
+        <!-- App 内更新:把下载到缓存目录的 APK 通过 content:// 交给系统安装程序 -->
+        <provider
+                android:name="androidx.core.content.FileProvider"
+                android:authorities="${applicationId}.apkprovider"
+                android:exported="false"
+                android:grantUriPermissions="true">
+            <meta-data
+                    android:name="android.support.FILE_PROVIDER_PATHS"
+                    android:resource="@xml/apk_file_paths" />
+        </provider>
+
+    </application>
+
+
+</manifest>

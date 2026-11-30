@@ -1,0 +1,17 @@
+allprojects {
+    // 仓库统一由 settings.gradle / flutter-plugin-loader 管理, 避免与 PREFER_SETTINGS 模式冲突
+}
+
+rootProject.buildDir = '../build'
+subprojects {
+    project.buildDir = "${rootProject.buildDir}/${project.name}"
+}
+subprojects {
+    project.evaluationDependsOn(':app')
+}
+
+tasks.register("clean", Delete) {
+    delete rootProject.buildDir
+}
+
+

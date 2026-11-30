@@ -17,7 +17,6 @@ import '../freezed/login_result_model.dart';
 import '../index.dart';
 import '../modals/dataoke/category.dart';
 import '../modals/dataoke/pdd/pdd_category.dart';
-import '../modals/dataoke/super_search_param.dart';
 import '../modals/dd/brand.dart';
 import '../modals/dd/carousel.dart';
 import '../modals/dd/product.dart';

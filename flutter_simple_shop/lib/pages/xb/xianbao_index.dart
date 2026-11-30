@@ -172,22 +172,41 @@ int _categoryOrder(String name) {
   return i >= 0 ? i : kXianbaoCategoryOrder.length;
 }
 
+///分类接口失败/超时时的内置兜底(实测服务端分类ID),
+///避免接口抖动时页面永久停在"小羊加载中"
+static const _fallbackCategories = <HdkWealCategory>[
+  HdkWealCategory(name: '淘宝实时线报', categoryId: '10003'),
+  HdkWealCategory(name: '京东实时线报', categoryId: '10004'),
+  HdkWealCategory(name: '淘宝百亿补贴', categoryId: '10005'),
+  HdkWealCategory(name: '飞猪旅行', categoryId: '10367'),
+];
+
 ///拉取官方分类列表,按固定顺序排列,默认选中第一个
+///6秒超时或异常时用内置兜底分类,保证列表一定能加载
 Future<void> _loadCategories() async {
+  if (!mounted) return;
+  List<HdkWealCategory> list = const [];
   try {
-    final list = await MyNewApiByHdkWealCategory().request(const R());
-    list.sort((a, b) =>
-        _categoryOrder(a.name).compareTo(_categoryOrder(b.name)));
-    if (!mounted) return;
-    setState(() => _categories = list);
-    //带定位目标进入时不套分类过滤(目标线报可能不属于默认分类,过滤后找不到)
-    if (list.isNotEmpty && _response.activeLabelId == null) {
-      _response.applyCategory(list.first.categoryId, list.first.name);
-    }
+    list = await MyNewApiByHdkWealCategory()
+        .request(const R())
+        .timeout(const Duration(seconds: 6),
+            onTimeout: () => const <HdkWealCategory>[]);
   } catch (e) {
     Logger().e(e);
-  } finally {
-    if (mounted) setState(() => _categoriesReady = true);
+  }
+  //注意:_fallbackCategories 是 const 不可变列表,sort 会抛 UnsupportedError,
+  //必须复制成可修改列表再排序
+  if (list.isEmpty) list = List<HdkWealCategory>.from(_fallbackCategories);
+  list.sort((a, b) =>
+      _categoryOrder(a.name).compareTo(_categoryOrder(b.name)));
+  if (!mounted) return;
+  setState(() {
+    _categories = list;
+    _categoriesReady = true;
+  });
+  //带定位目标进入时不套分类过滤(目标线报可能不属于默认分类,过滤后找不到)
+  if (_response.activeLabelId == null && list.isNotEmpty) {
+    _response.applyCategory(list.first.categoryId, list.first.name);
   }
 }
 

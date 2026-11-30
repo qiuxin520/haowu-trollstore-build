@@ -29,38 +29,25 @@ class _JdPageState extends State<JdPage> {
   static const _theme = Color(0xFFE1251B);
 
   List<JdCategory> _categories = [];
-  ///分类 tab 的 value 是京东联盟类目 ID,但上游 getChoiceness 的 elite_id 是活动 ID,
-  ///两者不是一回事(直接拿来请求会空数据/串类目)。这里改成按类目关键词走京东搜索。
+  ///京东页按类目关键词走聚合搜索(/api/search/aggregate-page,platforms=jd)。
+  ///后端曾用旧续期包装导致 jd 源 800ms 超时全空,已改直连+放宽超时修复。
   String _selectedId = '10';
   String _selectedKeyword = '精选';
   bool _loadingCates = true;
 
-  ///类目 ID -> 搜索关键词(关键词经实测均能稳定返回京东商品)
+  ///类目 ID -> 搜索关键词(关键词实测均能稳定返回京东商品)
+  // 关键词经实测均有京东商品;"儿童/家居"上游无货,改用"童装/居家"
   static const _categoryKeywords = <String, String>{
-    '10': '家居',
-    '11': '零食',
-    '8': '儿童',
-    '1': '连衣裙',
-    '2': '男装',
-    '6': '运动鞋',
-    '16': '文具',
-    '3': '文胸',
-    '5': '手表',
-    '12': '数码',
-    '13': '家电',
-    '7': '箱包',
-    '9': '母婴',
-    '15': '车载',
-    '4': '美妆',
-    '17': '宠物',
-    '14': '百货',
+    '10': '居家', '11': '零食', '8': '童装', '1': '连衣裙', '2': '男装',
+    '6': '运动鞋', '16': '文具', '3': '文胸', '5': '手表', '12': '数码',
+    '13': '家电', '7': '箱包', '9': '母婴', '15': '车载', '4': '美妆',
+    '17': '宠物', '14': '百货',
   };
 
   String _keywordFor(String id, [String? name]) =>
-      _categoryKeywords[id] ?? (name != null && name.isNotEmpty ? name : '家居');
+      _categoryKeywords[id] ?? (name != null && name.isNotEmpty ? name : '居家');
 
   ///参考站京东功能图标行(本地打包,避免依赖外部CDN)
-  ///第3项是搜索关键词(原 elite_id 是活动 ID,会串类目/空数据)
   static const _funcIcons = [
     ('assets/images/channel/nav-jd-1.png', '9.9包邮', '包邮'),
     ('assets/images/channel/nav-jd-2.png', '京东自营', '京东自营'),
@@ -116,7 +103,7 @@ class _JdPageState extends State<JdPage> {
                     child: Row(
                       children: [
                         _tab('精选', '10', '精选', dark),
-                        // 分类接口里 value=10(居家)与上面的「精选」同数据源,排除避免重复高亮
+                        // 分类接口里 value=10(居家)与「精选」重合,排除避免重复高亮
                         for (final c in _categories)
                           if (c.id != '10')
                             _tab(c.name, c.id, _keywordFor(c.id, c.name), dark),
@@ -191,7 +178,6 @@ class _JdPageState extends State<JdPage> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        //功能图标=关键词筛选(原 elite_id 是活动 ID,会串类目/空数据)
         setState(() {
           _selectedId = '';
           _selectedKeyword = keyword;

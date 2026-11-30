@@ -1,12 +1,9 @@
 import 'package:dd_js_util/dd_js_util.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:loading_more_list_library_fast/model/status.dart';
 
-import '../../api/new/part.dart';
-import '../../assets.dart';
 import '../../index.dart';
 
 ///自定义加载中状态

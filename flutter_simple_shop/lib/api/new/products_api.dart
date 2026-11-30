@@ -1,5 +1,20 @@
 part of 'part.dart';
 
+///大淘客猜你喜欢:按当前商品 id 返回相似商品,用于详情页「为你推荐」。
+///实测比 detail-all 自带的 similarList 更相关(如牙膏详情返回参半/冷酸灵/舒适达)。
+class MyNewApiBySimilarProducts extends MyBaseApi<List<Product>> {
+  MyNewApiBySimilarProducts() : super('/tkapi/api/v1/dtk/apis/similar');
+
+  @override
+  List<Product> covertToModel(DartTypeModel data, RequestParams param) {
+    final list = dataListOf(data);
+    if (list != null && list.isNotEmpty) {
+      return List<Product>.from(list.map(Product.fromJson));
+    }
+    return [];
+  }
+}
+
 class MyNewApiByProducts extends MyBaseApi<List<Product>> {
   MyNewApiByProducts() : super('/tkapi/api/v1/dtk/apis/goods');
 

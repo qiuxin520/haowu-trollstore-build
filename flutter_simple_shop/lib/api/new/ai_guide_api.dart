@@ -344,7 +344,7 @@ class HainaImageProduct {
       );
 }
 
-/// 省钱方案(详情页酷品推荐):凑单建议 + 优惠最大化路径文案
+/// 酷品推荐:什么值得买当天发布的原始优惠文案(当天没有则后端返回 null)
 class HainaOffer {
   final String title;
   final String mall;
@@ -514,7 +514,7 @@ class HainaImageSearchApi extends MyBaseApi<List<HainaImageProduct>> {
   }
 }
 
-/// 省钱方案(/api/ai/offer):凑单建议 + 优惠最大化路径
+/// 酷品推荐(/api/ai/offer):什么值得买当天原始文案
 class HainaOfferApi extends MyBaseApi<HainaOffer?> {
   HainaOfferApi() : super('/api/ai/offer', httpMethod: HttpMethod.post);
 

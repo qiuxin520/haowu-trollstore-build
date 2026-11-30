@@ -1,16 +1,17 @@
 part of '../../../index.dart';
 
 ///大淘客热门活动数据源(兜底轮播)
-///autoDispose:页面不展示时释放,后台换活动后重新进入即可拿到最新数据
-final _carouselfuture = FutureProvider.autoDispose((ref) async {
+///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉;靠下拉刷新更新。
+final _carouselfuture = FutureProvider((ref) async {
   ref.watch(_homeRefreshTick);
   return MyNewApiByDtkActivityList()
       .request(const RequestParams(showDefaultLoading: false));
 });
 
 ///后台自定义轮播图数据源(优先使用);为空时回退到大淘客热门活动
+///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉;靠下拉刷新更新。
 final _appCarouselFuture =
-    FutureProvider.autoDispose<List<AppCarouselItem>>((ref) async {
+    FutureProvider<List<AppCarouselItem>>((ref) async {
   ref.watch(_homeRefreshTick);
   try {
     return await MyNewApiByAppCarousel()
@@ -22,12 +23,14 @@ final _appCarouselFuture =
 
 ///好单库CMS首页轮播(官方 banners,与粉象/好单库同款的主题活动大图)
 ///后台未配置轮播图时优先使用;图片走服务端代理,点击打开官方CMS站点。
+///CDN 优先:素材 JSON 同步到 jsDelivr 国内节点(0.3s),失败回退官方接口;
+///不用 autoDispose 常驻缓存,下拉刷新(_homeRefreshTick)强制重拉。
 final _hdkBannersFuture =
-    FutureProvider.autoDispose<List<AppCarouselItem>>((ref) async {
+    FutureProvider<List<AppCarouselItem>>((ref) async {
   ref.watch(_homeRefreshTick);
   try {
     return await MyHdkCmsBannersApi()
-        .request(const RequestParams(showDefaultLoading: false));
+        .requestCdnFirst(const RequestParams(showDefaultLoading: false));
   } catch (_) {
     return [];
   }
@@ -35,12 +38,13 @@ final _hdkBannersFuture =
 
 ///好单库CMS首页通栏活动图(tile_long,参考站首页"GO横幅"同源)
 ///超级红包横幅数据源;图片走服务端代理,点击APP内WebView打开参考站专题页。
+///同上 CDN 优先 + 常驻缓存。
 final _hdkTilesFuture =
-    FutureProvider.autoDispose<List<AppCarouselItem>>((ref) async {
+    FutureProvider<List<AppCarouselItem>>((ref) async {
   ref.watch(_homeRefreshTick);
   try {
     return await MyHdkCmsTilesApi()
-        .request(const RequestParams(showDefaultLoading: false));
+        .requestCdnFirst(const RequestParams(showDefaultLoading: false));
   } catch (_) {
     return [];
   }
@@ -48,8 +52,9 @@ final _hdkTilesFuture =
 
 ///CMS轮播数据源(与参考站xszaa等hdkcms站首页轮播同源,cms-v2/ads的w_banners大图)
 ///好单库轮播为空时兜底;图片来自参考站,点击链接走我们自己的转链
+///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉;靠下拉刷新更新。
 final _cmsAdsFuture =
-    FutureProvider.autoDispose<List<AppCarouselItem>>((ref) async {
+    FutureProvider<List<AppCarouselItem>>((ref) async {
   ref.watch(_homeRefreshTick);
   try {
     return await MyNewApiByCmsAds()
