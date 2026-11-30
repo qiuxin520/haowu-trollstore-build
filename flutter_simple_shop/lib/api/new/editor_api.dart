@@ -340,12 +340,17 @@ class HdkXianbaoItem {
           'itemid': id,
           'source': linkSource,
         }));
-        // 优先用淘口令（￥xxxx￥，微信里复制后打开淘宝自动跳转），其次自建短链、长链
-        link = r.tkl.isNotEmpty
-            ? r.tkl
-            : (r.shortUrl.isNotEmpty
-                ? r.shortUrl
-                : (r.url.isNotEmpty ? r.url : r.itemUrl));
+        // 用户要官方短链 s.click.taobao.com/xxx(大淘客 get-privilege-link 的 shortUrl)：
+        // 首选官方短链(清爽、可唤起淘宝),其次券后链接(url)、itemUrl、淘口令(tkl),
+        // 自建短链(520596.xyz/s/xxx)排最后兜底。
+        // 全部来自同一 goodsId + 同一 PID,佣金归属不变。
+        link = r.dtkShortUrl.isNotEmpty
+            ? r.dtkShortUrl
+            : (r.url.isNotEmpty
+                ? r.url
+                : (r.itemUrl.isNotEmpty
+                    ? r.itemUrl
+                    : (r.tkl.isNotEmpty ? r.tkl : r.shortUrl)));
       } catch (_) {
         link = '';
       }
@@ -743,6 +748,9 @@ class HdkConvertResult {
   ///自建短链：/s/{code} 302 跳到长链，佣金PID不变，用于复制文案
   final String shortUrl;
 
+  ///大淘客官方短链 s.click.taobao.com/xxx（get-privilege-link 的 shortUrl），复制文案首选
+  final String dtkShortUrl;
+
   ///实际转链链路:haodanku-v3 / haodanku-jd / dataoke-privilege / dataoke-parse / original
   final String via;
 
@@ -754,6 +762,7 @@ class HdkConvertResult {
     this.itemUrl = '',
     this.tkl = '',
     this.shortUrl = '',
+    this.dtkShortUrl = '',
     this.via = '',
     this.pid = '',
   });
@@ -765,6 +774,7 @@ class HdkConvertResult {
       itemUrl: j['itemUrl']?.toString() ?? '',
       tkl: j['tkl']?.toString() ?? '',
       shortUrl: j['shortUrl']?.toString() ?? '',
+      dtkShortUrl: j['dtkShortUrl']?.toString() ?? '',
       via: j['via']?.toString() ?? '',
       pid: j['pid']?.toString() ?? '',
     );

@@ -503,16 +503,12 @@ Future<void> hdkOpenUrl(
     }
     itemUrl = converted.itemUrl;
     tkl = converted.tkl;
-    //两条转链都没成功:视为商品失效,不再打开未绑定推广位的原链接
-    if (converted.via == 'original' &&
-        (u.contains('taobao.com') || u.contains('tmall.com'))) {
-      SmartDialog.showToast('商品已失效');
-      return;
-    }
+    //不再做"商品是否失效"检测:淘宝活动页/领券会场(pages.tmall.com/wow/a/act/...)
+    //本来就无法转成商品推广链,后端返回 via=original + 原链接,但它是有效链接,
+    //必须照常打开。converted.url 为空时 finalUrl 仍是原始 u,下面会正常打开。
   } catch (_) {
-    //转链失败(商品失效/未配置PID/接口异常):直接提示商品失效
-    SmartDialog.showToast('商品已失效');
-    return;
+    //转链接口异常也不判定失效:线报自带原始链接时照常打开(finalUrl 初始就是 u),
+    //只有既无原始链接也无转链结果时才在下方提示。
   }
   if (finalUrl.isEmpty && itemUrl.isEmpty) {
     //转链结果里只有淘口令:复制口令并唤起淘宝App(淘宝会自动识别剪贴板弹窗)

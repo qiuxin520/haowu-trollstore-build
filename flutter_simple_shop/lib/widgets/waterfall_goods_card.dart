@@ -17,7 +17,7 @@ class WaterfallGoodsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     //APP 内所有用到这张卡的地方都自动显示线报价格（首页/分类/详情推荐/收藏等）。
-    final effectiveXianbaoPrice = xianbaoPrice ??
+    final matchedXianbaoPrice = xianbaoPrice ??
         (() {
           final entries = ref.watch(homeXianbaoPriceEntriesProvider).maybeWhen(
                 data: (v) => v,
@@ -25,9 +25,21 @@ class WaterfallGoodsCard extends ConsumerWidget {
               );
           final xb = matchXianbaoPrice(product, entries);
           if (xb == null) return null;
-          final p = pickClosestXianbaoPrice(xb.prices, product.originalPrice);
+          //线报价不低于大淘客券后价时回退原价，不让线报覆盖反而更贵。
+          final p = pickClosestXianbaoPrice(
+            xb.prices,
+            product.originalPrice,
+            dtkPrice: product.actualPrice,
+          );
           return p > 0 ? p : null;
         })();
+    //线报价 ≥ 大淘客券后价时无优势，回退原价显示。
+    final effectiveXianbaoPrice = matchedXianbaoPrice != null &&
+            matchedXianbaoPrice > 0 &&
+            product.actualPrice > 0 &&
+            matchedXianbaoPrice >= product.actualPrice
+        ? null
+        : matchedXianbaoPrice;
     final hasXianbaoPrice =
         effectiveXianbaoPrice != null && effectiveXianbaoPrice > 0;
     final displayPrice =

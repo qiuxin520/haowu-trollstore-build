@@ -297,8 +297,12 @@ final routers = GoRouter(
     ),
     GoRoute(
       path: pagerUtil.search.routername,
-      builder: (context, state) {
-        return forceLightPage(const SearchPage());
+      // iOS 用 CupertinoPage 才有系统左滑返回手势,MaterialPage 没有。
+      pageBuilder: (context, state) {
+        final child = forceLightPage(const SearchPage());
+        return defaultTargetPlatform == TargetPlatform.iOS
+            ? CupertinoPage<void>(key: state.pageKey, child: child)
+            : MaterialPage<void>(key: state.pageKey, child: child);
       },
     ),
     GoRoute(

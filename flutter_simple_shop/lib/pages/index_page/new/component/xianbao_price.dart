@@ -359,16 +359,26 @@ List<double> _extractXianbaoPrices(String raw) {
   return candidates.map((c) => c.value).where(seen.add).toList(growable: false);
 }
 
-///线报里多个金额时，取与商品原价最接近的那个。
+///线报里多个金额时，在「低于大淘客券后价」的候选里取与商品原价最接近的那个。
+///线报价不低于大淘客显示价（券后价）时没有价格优势，返回 0 让卡片回退原价显示。
 ///例：吾岛酸奶线报同时有「¥2/杯」和「¥58.44」，商品原价 276，取 58.44；
 ///螺蛳粉线报同时有「18.9」和「¥3.7/袋」，商品原价 23.6，取 18.9。
-double pickClosestXianbaoPrice(List<double> prices, num referencePrice) {
+double pickClosestXianbaoPrice(
+  List<double> prices,
+  num referencePrice, {
+  num? dtkPrice,
+}) {
   if (prices.isEmpty) return 0;
-  if (prices.length == 1) return prices.first;
-  final ref = referencePrice > 0 ? referencePrice.toDouble() : prices.first;
-  var best = prices.first;
+  //只保留比大淘客券后价更低的线报价；没有更低价就不显示线报价。
+  final usable = dtkPrice != null && dtkPrice > 0
+      ? prices.where((p) => p < dtkPrice).toList()
+      : List<double>.from(prices);
+  if (usable.isEmpty) return 0;
+  if (usable.length == 1) return usable.first;
+  final ref = referencePrice > 0 ? referencePrice.toDouble() : usable.first;
+  var best = usable.first;
   var bestDiff = (best - ref).abs();
-  for (final p in prices.skip(1)) {
+  for (final p in usable.skip(1)) {
     final diff = (p - ref).abs();
     if (diff < bestDiff) {
       best = p;

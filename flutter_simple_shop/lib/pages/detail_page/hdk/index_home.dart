@@ -66,10 +66,7 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
   ///指纹完全一致,是跨体系判同款最可靠的依据;优先于好单库线报匹配。
   List<HdkXianbaoItem> _dtkXbItems = const [];
 
-  ///线报购买链接有效性缓存:key=wireId,true=可转链有效,false=失效(下架/过期)。
-  ///命中同款线报后异步验证,失效的从匹配池排除并回退到省钱攻略/商品标题。
-  final Map<String, bool> _xianbaoLinkValid = {};
-  final Set<String> _xianbaoLinkChecking = {}; //防 build 重入重复请求
+  ///线报有效性检测已停用(活动页/会场链接无法转商品推广链但本身有效),不再缓存失效状态。
 
   /// 省钱方案(凑单建议 + 优惠最大化路径),来自海纳真实好价。
   /// null=还没加载/没结果,展示层回退原线报标题逻辑。
@@ -146,12 +143,11 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
   ///1) 主图 O1CN 指纹精确比对(跨"好单库线报ID / 大淘客详情goodsId"两套加密体系,
   ///   实测核桃/三全两边主图完全一致)——大淘客线报池优先,好单库线报池次之;
   ///2) 主图对不上(线报无图或商品主图缺失)时,回退标题核心词匹配兜底。
-  ///均排除已验证失效的线报。
+  ///不再做"线报是否有效"检测:活动页/会场链接无法转商品推广链,但本身有效,照常展示。
   HdkXianbaoItem? _matchedXianbaoFor(ProductModel product) {
     if (_xianbaoItems.isEmpty && _dtkXbItems.isEmpty) return null;
-    //失效线报(已验证转链拿不到链接)直接排除,让 UI 回退到省钱攻略/商品标题
-    bool linkUsable(HdkXianbaoItem it) =>
-        _xianbaoLinkValid[it.uniqueKey] != false;
+    //不排除任何线报,全部按有效展示
+    bool linkUsable(HdkXianbaoItem it) => true;
 
     //取 O1CN 图片指纹做比对,避免 CDN 域名/尺寸后缀差异
     String picKey(String u) {
@@ -161,8 +157,10 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
 
     //①主图精确比对:大淘客线报池优先(商品本身来自大淘客),再好单库线报池
     final mainPic = product.mainPic.trim();
-    if (mainPic.isNotEmpty && picKey(mainPic) != mainPic) {
-      final key = picKey(mainPic);
+    final mainKey = picKey(mainPic);
+    final hasMainO1cn = mainPic.isNotEmpty && mainKey != mainPic;
+    if (hasMainO1cn) {
+      final key = mainKey;
       for (final pool in [_dtkXbItems, _xianbaoItems]) {
         for (final item in pool) {
           if (!linkUsable(item)) continue;
@@ -196,16 +194,10 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     //4字即可命中「三全水饺」这类品牌+品类核心词;纯通用短词由下方黑名单排除
     const minLen = 4;
     final genericWords = <String>{
-      '包邮',
-      '早餐',
-      '半成品',
-      '速食',
-      '任选',
-      '官方',
-      '旗舰',
-      '组合',
-      '优惠',
-      '推荐',
+      '包邮', '早餐', '半成品', '速食', '任选', '官方', '旗舰', '组合', '优惠', '推荐',
+      //纯品类/材质/规格词:不同品牌靠这些词串线报(如名创优品 vs 啄木鸟都叫"保暖内衣")
+      '保暖内衣', '羊绒蚕丝', '秋衣秋裤', '加绒加厚', '儿童保暖', '纯棉', '德绒',
+      '男士套装', '家居服', '上衣裤子', '加厚睡衣',
     };
     for (var i = 0; i + minLen <= cleanTitle.length; i++) {
       for (var len = 10; len >= minLen; len--) {
@@ -221,6 +213,13 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     HdkXianbaoItem? fallback;
     for (final item in [..._dtkXbItems, ..._xianbaoItems]) {
       if (!linkUsable(item)) continue; //链接已失效,跳过
+      //主图差异排除:两边都有 O1CN 指纹但不同 → 铁定不是同款,跳过标题兜底。
+      //(同款商品主图必然一致;这一步专治不同品牌靠"保暖内衣/羊绒蚕丝"等通用词串线报)
+      final img = item.image.trim();
+      final imgKey = picKey(img);
+      if (hasMainO1cn && img.isNotEmpty && imgKey != img && imgKey != mainKey) {
+        continue;
+      }
       final h = clean(item.headline);
       if (h.length < minLen || genericWords.contains(h) || !isCoreWord(h))
         continue;
@@ -243,49 +242,8 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     return fallback;
   }
 
-  ///校验线报购买链接是否失效:取第一个可转链标识(加密商品ID/明文链接)走服务端
-  ///转链,拿不到任何链接(url/itemUrl/tkl/shortUrl)即判定失效(商品下架/活动过期)。
-  ///结果按 wireId 缓存,失效时触发重建让「酷品推荐」回退到省钱攻略/商品标题。
-  ///纯文案无线报链接的条目不检测(本就不渲染马上抢按钮)。
-  Future<void> _verifyXianbaoLink(HdkXianbaoItem item) async {
-    final key = item.uniqueKey;
-    if (_xianbaoLinkValid.containsKey(key) || !_xianbaoLinkChecking.add(key)) {
-      return; //已验证过 或 正在验证中
-    }
-    //收集可转链标识:加密商品ID优先,其次明文链接,最后 item.url
-    final itemIds = <String>[];
-    final urls = <String>[];
-    for (final line in item.contentLines) {
-      itemIds.addAll(line.itemIds);
-      urls.addAll(line.urls);
-    }
-    final iid = itemIds.isNotEmpty ? itemIds.first : '';
-    final url = urls.isNotEmpty ? urls.first : item.url.trim();
-    if (iid.isEmpty && url.isEmpty) {
-      _xianbaoLinkChecking.remove(key);
-      return; //纯文案,不判定失效
-    }
-    var invalid = false;
-    try {
-      final r = await MyNewApiByHdkConvert()
-          .request(R(showDefaultLoading: false, data: {
-        if (iid.isNotEmpty) 'itemid': iid,
-        if (url.isNotEmpty) 'url': url,
-        'source': item.linkSource,
-      }));
-      final ok = r.url.isNotEmpty ||
-          r.itemUrl.isNotEmpty ||
-          r.tkl.isNotEmpty ||
-          r.shortUrl.isNotEmpty;
-      _xianbaoLinkValid[key] = ok;
-      invalid = !ok;
-    } catch (_) {
-      //网络异常不误判失效:按有效处理,避免偶发抖动让线报消失
-      _xianbaoLinkValid[key] = true;
-    }
-    _xianbaoLinkChecking.remove(key);
-    if (invalid && mounted) setState(() {}); //失效→重建回退
-  }
+  //线报链接有效性检测已停用:淘宝活动页/领券会场(pages.tmall.com/wow/a/act/...)
+  //无法转成商品推广链,但链接本身有效,不能再判失效隐藏线报。
 
   bool _scrollListenerAdded = false;
 
@@ -964,12 +922,7 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
     final dtitle = info!.dtitle.trim();
     final ownTitle = dtitle.isNotEmpty ? dtitle : info!.title.trim();
     final matchedXianbao = _matchedXianbaoFor(info!);
-    //命中同款线报后异步校验购买链接是否有效(失效则内部 setState 回退);
-    //未缓存时先照常展示,校验失败再切换,避免首屏闪烁。
-    if (matchedXianbao != null &&
-        !_xianbaoLinkValid.containsKey(matchedXianbao.uniqueKey)) {
-      _verifyXianbaoLink(matchedXianbao);
-    }
+    //线报链接有效性检测已停用:活动页/会场链接照常展示,不再异步校验。
 
     Widget content;
     String titleText;
