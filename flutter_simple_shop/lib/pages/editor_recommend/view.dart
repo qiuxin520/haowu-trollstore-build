@@ -1,4 +1,4 @@
-import '../../widgets/app_refresh.dart';
+import 'package:dd_js_util/dd_js_util.dart';
 import 'package:dd_js_util/model/models.dart';
 import 'package:flutter/material.dart';
 import 'package:loading_more_list_fast/loading_more_list_fast.dart';
@@ -6,6 +6,7 @@ import 'package:loading_more_list_library_fast/loading_more_list_library_fast.da
 
 import '../../api/new/part.dart';
 import '../../util/index.dart';
+import '../../widgets/app_refresh.dart';
 import '../../widgets/index.dart';
 import '../../widgets/loading/custom_loading_more_widget.dart';
 
@@ -33,13 +34,14 @@ class _EditorRecommendIndexState extends State<EditorRecommendIndex>
       body: Column(
         children: [
           Material(
-            color: Colors.white,
+            color: context.cardColor,
             child: TabBar(
               controller: _tabController,
               isScrollable: true,
               tabAlignment: TabAlignment.start,
               labelColor: const Color.fromRGBO(252, 54, 74, 1.0),
-              unselectedLabelColor: Colors.black87,
+              unselectedLabelColor:
+                  context.isDarkModel ? Colors.white70 : Colors.black87,
               indicatorColor: const Color.fromRGBO(252, 54, 74, 1.0),
               dividerColor: Colors.transparent,
               tabs: kEditorCategories.map((e) => Tab(text: e.$2)).toList(),
@@ -160,7 +162,7 @@ class _EditorArticleCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.cardColor,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -184,10 +186,12 @@ class _EditorArticleCard extends StatelessWidget {
                     Text(article.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF333333))),
+                            color: context.isDarkModel
+                                ? Colors.white
+                                : const Color(0xFF333333))),
                     const SizedBox(height: 2),
                     Text(_formatPublishTime(article.publishTime),
                         style: const TextStyle(
@@ -201,10 +205,12 @@ class _EditorArticleCard extends StatelessWidget {
           //推荐语
           if (article.content.isNotEmpty)
             Text(article.content,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 14,
                     height: 1.45,
-                    color: Color(0xFF333333))),
+                    color: context.isDarkModel
+                        ? Colors.white70
+                        : const Color(0xFF333333))),
           //种草图片 九宫格
           if (article.sharePic.isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -311,7 +317,9 @@ class _EditorGoodsCard extends StatelessWidget {
         margin: const EdgeInsets.only(top: 6),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: const Color(0xFFF7F8FA),
+          color: context.isDarkModel
+              ? const Color(0xFF2E2E2E)
+              : const Color(0xFFF7F8FA),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -332,10 +340,12 @@ class _EditorGoodsCard extends StatelessWidget {
                   Text(goods.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 13,
                           height: 1.3,
-                          color: Color(0xFF333333))),
+                          color: context.isDarkModel
+                              ? Colors.white
+                              : const Color(0xFF333333))),
                   const SizedBox(height: 6),
                   Row(
                     children: [

@@ -8,6 +8,38 @@ const _connectTimeout = Duration(seconds: 8);
 String buildImgProxyUrl(String url) =>
     '$apiBaseUrl/api/public/img-proxy?url=${Uri.encodeQueryComponent(url)}';
 
+/// 网络抖动重试:仅对 GET 的连接失败/超时重试,避免偶发 5% 请求失败直接
+/// 让首页瀑布流显示"网络貌似不佳"全屏错误页。POST 不重试,防重复提交。
+class NetworkRetryInterceptor extends Interceptor {
+  static const _maxRetry = 2;
+  static const _delays = [Duration(milliseconds: 300), Duration(milliseconds: 800)];
+
+  final Dio dio;
+  NetworkRetryInterceptor(this.dio);
+
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) async {
+    final method = err.requestOptions.method.toUpperCase();
+    final retryCount = err.requestOptions.extra['_retryCount'] as int? ?? 0;
+    final isNetwork = err.type == DioExceptionType.connectionError ||
+        err.type == DioExceptionType.connectionTimeout ||
+        err.type == DioExceptionType.receiveTimeout ||
+        err.type == DioExceptionType.sendTimeout;
+    if (method == 'GET' && isNetwork && retryCount < _maxRetry) {
+      err.requestOptions.extra['_retryCount'] = retryCount + 1;
+      await Future.delayed(_delays[retryCount]);
+      try {
+        final response = await dio.fetch(err.requestOptions);
+        handler.resolve(response);
+        return;
+      } catch (_) {
+        // 重试仍失败:交给下一次 onError 继续判断是否再重试
+      }
+    }
+    handler.next(err);
+  }
+}
+
 class NewApiDioInstance {
   Dio? dio;
 
@@ -15,8 +47,10 @@ class NewApiDioInstance {
 
   Future<Dio> getDio(BaseOptions options) async {
     if (dio != null) return dio!;
-    dio = Dio(options);
-    return dio!;
+    final d = Dio(options);
+    d.interceptors.add(NetworkRetryInterceptor(d));
+    dio = d;
+    return d;
   }
 }
 

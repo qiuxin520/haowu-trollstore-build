@@ -495,6 +495,20 @@ class HdkFindItem {
     required this.publishTime,
   });
 
+  ///本地缓存序列化(冷启动秒显,字段与构造一一对应)
+  Map<String, dynamic> toJson() => {
+        'itemid': itemid,
+        'title': title,
+        'content': content,
+        'itempics': images,
+        'couponurl': jumpUrl,
+        'itemendprice': endPrice,
+        'itemprice': price,
+        'couponmoney': coupon,
+        'itemsale': sale,
+        'show_time': publishTime,
+      };
+
   factory HdkFindItem.fromJson(dynamic json) {
     final j = json is Map<String, dynamic> ? json : const {};
     //九宫格图: 过滤已失效图床(assets.efengqing.com 域名已无法解析,全量死图)
@@ -613,6 +627,17 @@ class HdkSubjectGoods {
     required this.sale,
   });
 
+  Map<String, dynamic> toJson() => {
+        'itemid': itemid,
+        'itemshorttitle': title,
+        'itempic': pic,
+        'itemendprice': endPrice,
+        'itemprice': price,
+        'couponmoney': coupon,
+        'couponurl': couponUrl,
+        'itemsale': sale,
+      };
+
   factory HdkSubjectGoods.fromJson(dynamic json) {
     final j = json is Map<String, dynamic> ? json : const {};
     return HdkSubjectGoods(
@@ -647,6 +672,15 @@ class HdkSubject {
     required this.publishTime,
     required this.goods,
   });
+
+  Map<String, dynamic> toJson() => {
+        'subject_id': subjectId,
+        'name': name,
+        'app_hot_image': avatar,
+        'content': content,
+        'addtime': publishTime,
+        'item_data': goods.map((e) => e.toJson()).toList(),
+      };
 
   factory HdkSubject.fromJson(dynamic json) {
     final j = json is Map<String, dynamic> ? json : const {};

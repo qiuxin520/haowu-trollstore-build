@@ -104,15 +104,33 @@ class MobileAppbar extends View implements PreferredSizeWidget {
                 Color.fromRGBO(252, 54, 74, 1.0),
                 Color.fromRGBO(255, 100, 88, 1.0),
               ];
-        return Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: colors,
+        //状态栏跟随首页头部颜色:浅色头部(#F6F6F6)用深色图标,深色头部用白色图标。
+        //否则头部改浅后状态栏仍是白底白图标,时间/信号/电池看不清。
+        //未配置自定义色时保持全局白底深图标,不引入行为变化。
+        final overlay = custom != null
+            ? SystemUiOverlayStyle(
+                statusBarColor: custom,
+                statusBarIconBrightness:
+                    onLight ? Brightness.dark : Brightness.light,
+                statusBarBrightness:
+                    onLight ? Brightness.light : Brightness.dark,
+              )
+            : const SystemUiOverlayStyle(
+                statusBarColor: Colors.white,
+                statusBarIconBrightness: Brightness.dark,
+                statusBarBrightness: Brightness.light,
+              );
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlay,
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: colors,
+              ),
             ),
-          ),
-          child: AppBar(
+            child: AppBar(
             backgroundColor: Colors.transparent,
             elevation: 0,
             leadingWidth: 58,
@@ -124,7 +142,10 @@ class MobileAppbar extends View implements PreferredSizeWidget {
               height: 36,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                  color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  //搜索框红色描边(参考设计稿):白底+主红细边
+                  border: Border.all(color: const Color(0xFFF5252B), width: 1.5)),
               child: Row(
                 children: [
                   const Icon(CupertinoIcons.search,
@@ -151,6 +172,7 @@ class MobileAppbar extends View implements PreferredSizeWidget {
                 ],
               ),
             ),
+          ),
           ),
         );
       },

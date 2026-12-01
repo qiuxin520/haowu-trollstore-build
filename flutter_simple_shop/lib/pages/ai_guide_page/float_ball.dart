@@ -86,7 +86,7 @@ class AiFloatBall extends StatefulWidget {
   const AiFloatBall({
     super.key,
     this.defaultRight = 12,
-    this.defaultBottom = 150,
+    this.defaultBottom = 130,
   });
 
   @override
@@ -97,6 +97,10 @@ class _AiFloatBallState extends State<AiFloatBall>
     with SingleTickerProviderStateMixin {
   static const _kRightKey = 'ai_float_ball_right';
   static const _kBottomKey = 'ai_float_ball_bottom';
+  // 位置方案版本:升级后丢弃旧持久化位置,改用各端新默认值(仍可再拖动)。
+  // v2: 默认底部从 150 下移到 130,贴近底部导航栏上方。
+  static const _kPosVersionKey = 'ai_float_ball_pos_version';
+  static const _kPosVersion = 2;
   static const _ballSize = 56.0;
   static const _edge = 8.0;
 
@@ -117,6 +121,19 @@ class _AiFloatBallState extends State<AiFloatBall>
   Future<void> _loadPosition() async {
     final sp = await SharedPreferences.getInstance();
     if (!mounted) return;
+    // 版本升级:清掉旧位置,落到新的默认停靠点(用户之后仍可拖动并保存)。
+    final savedVersion = sp.getInt(_kPosVersionKey) ?? 0;
+    if (savedVersion < _kPosVersion) {
+      await sp.remove(_kRightKey);
+      await sp.remove(_kBottomKey);
+      await sp.setInt(_kPosVersionKey, _kPosVersion);
+      if (!mounted) return;
+      setState(() {
+        _right = widget.defaultRight;
+        _bottom = widget.defaultBottom;
+      });
+      return;
+    }
     setState(() {
       _right = sp.getDouble(_kRightKey) ?? widget.defaultRight;
       _bottom = sp.getDouble(_kBottomKey) ?? widget.defaultBottom;

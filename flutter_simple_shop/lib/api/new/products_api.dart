@@ -106,6 +106,12 @@ class MyDdqRound {
       statusText: _statusTextOf(status),
     );
   }
+
+  ///本地缓存序列化:timeText/statusText 由 ddqTime/status 派生,无需存
+  Map<String, dynamic> toJson() => {
+        'ddqTime': ddqTime,
+        'status': status,
+      };
 }
 
 ///咚咚抢(整点限时抢购)数据
@@ -124,6 +130,24 @@ class MyDdqData {
 
   static const empty = MyDdqData(
       ddqTime: '', status: 0, goodsList: [], roundsList: []);
+
+  Map<String, dynamic> toJson() => {
+        'ddqTime': ddqTime,
+        'status': status,
+        'goodsList': goodsList.map((e) => e.toJson()).toList(),
+        'roundsList': roundsList.map((e) => e.toJson()).toList(),
+      };
+
+  factory MyDdqData.fromJson(Map<String, dynamic> json) => MyDdqData(
+        ddqTime: json['ddqTime']?.toString() ?? '',
+        status: int.tryParse('${json['status'] ?? 0}') ?? 0,
+        goodsList: (json['goodsList'] as List? ?? const [])
+            .map((e) => Product.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        roundsList: (json['roundsList'] as List? ?? const [])
+            .map(MyDdqRound.fromJson)
+            .toList(),
+      );
 }
 
 ///大淘客咚咚抢(整点限时抢购)

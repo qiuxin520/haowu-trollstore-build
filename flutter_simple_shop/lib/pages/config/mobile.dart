@@ -30,8 +30,8 @@ class MobileApp extends StatelessWidget {
           children: [
             child,
             // AI 导购全局悬浮球:不占首页宫格,所有主 tab 均可唤起,可拖动。
-            // 默认 bottom 150 位于底部导航栏之上且高于「返回顶部」(bottom 90)。
-            const AiFloatBall(defaultRight: 12, defaultBottom: 150),
+            // 默认 bottom 130 下移贴近底部导航栏,略高于「返回顶部」(bottom 90)。
+            const AiFloatBall(defaultRight: 12, defaultBottom: 130),
           ],
         ),
         bottomNavigationBar: AppBottomNav(

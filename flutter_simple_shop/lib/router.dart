@@ -381,6 +381,7 @@ final routers = GoRouter(
                   await Future.delayed(const Duration(milliseconds: 600));
                   try {
                     await controller.runJavaScript(_autoClaimCouponJs);
+                    await controller.runJavaScript(_hideMisleadingCouponTierJs);
                   } catch (_) {
                     return;
                   }
@@ -458,6 +459,54 @@ const String _autoClaimCouponJs = r'''
     e.click();
     if(e.parentElement&&e.parentElement.click) e.parentElement.click();
     break;
+  }
+})();
+''';
+
+///「任选N件」多件优惠商品：淘宝粉丝福利购 H5 会同时渲染「买1件 每件省X元」
+///和「买N件 每件省Y元」两行，前者是凑单门槛造成的误导展示（大淘客只展示
+///多件优惠那一行）。这里只在页面明确写了「任选N件」且确实存在对应「买N件」
+///行时，隐藏那条单件行，避免用户误以为买1件也能省全额券。
+const String _hideMisleadingCouponTierJs = r'''
+(function(){
+  if (window.__wbHideMisleadingTier) return;
+  var body = (document.body.innerText||document.body.textContent||'').replace(/\s/g,'');
+  var m = body.match(/任选([2-9])件/);
+  if (!m) return;
+  var n = m[1];
+  var nodes = document.querySelectorAll('div,section,li,p,span');
+  var hasMulti = false;
+  var singles = [];
+  for (var i=0;i<nodes.length;i++){
+    var e=nodes[i];
+    var t=(e.innerText||e.textContent||'').replace(/\s/g,'');
+    if (!t || t.length>160) continue;
+    var multiRe = new RegExp('买'+n+'件[\\s\\S]{0,30}每件省');
+    if (multiRe.test(t)) hasMulti = true;
+    if (!/买[1一]件[\s\S]{0,30}每件省/.test(t)) continue;
+    //只取最内层命中节点，避免把整块优惠券区一起隐藏
+    var childHit = false;
+    var children = e.querySelectorAll('div,section,li,p,span');
+    for (var j=0;j<children.length;j++){
+      var ct=(children[j].innerText||children[j].textContent||'').replace(/\s/g,'');
+      if (/买[1一]件[\s\S]{0,30}每件省/.test(ct)) { childHit = true; break; }
+    }
+    if (!childHit) singles.push(e);
+  }
+  if (!hasMulti || !singles.length) return;
+  window.__wbHideMisleadingTier = 1;
+  for (var k=0;k<singles.length;k++){
+    var box = singles[k];
+    //向上最多找两层，连同「立即领券」按钮整行隐藏，避免出现空白色块
+    for (var p=0;p<2 && box.parentElement;p++){
+      var parent = box.parentElement;
+      var pt=(parent.innerText||parent.textContent||'').replace(/\s/g,'');
+      //父节点若同时包含多件行，说明是两行共用的外层容器，不能一起隐藏
+      if (pt.length<200 && pt.indexOf('立即领券')>=0 &&
+          pt.indexOf('买'+n+'件')<0) { box = parent; }
+      break;
+    }
+    box.style.display = 'none';
   }
 })();
 ''';

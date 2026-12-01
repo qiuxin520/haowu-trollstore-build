@@ -8,16 +8,57 @@ part of '../index.dart';
 ///数据来自服务端 /api/hdk/find(好单库CMS discover/choicenessItemList)
 
 ///精选商品列表数据源(min_id 游标翻页,按 itemid 去重)
+///冷启动先显示本地缓存(秒开),再后台拉新数据;后端也有3分钟缓存兜底。
 class HdkFindResponse extends MyLoadingModel<HdkFindItem> {
   int itemType; //0=精选单品 1=好货专场
   int _minId = 1;
   bool _hasMore = true;
   final _seen = <String>{};
+  bool _cacheLoaded = false;
 
   HdkFindResponse({this.itemType = 0});
 
+  static const _cacheKey = 'hdk_find_cache_v1';
+
+  ///读本地缓存即时填充,避免冷启动转小羊
+  Future<void> loadCache() async {
+    if (_cacheLoaded) return;
+    _cacheLoaded = true;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString('$_cacheKey-$itemType');
+      if (raw == null || raw.isEmpty) return;
+      final list = (jsonDecode(raw) as List)
+          .map((e) => HdkFindItem.fromJson(e as Map<String, dynamic>))
+          .where((e) => e.showText.isNotEmpty || e.images.isNotEmpty)
+          .toList();
+      if (list.isEmpty) return;
+      for (final e in list) {
+        _seen.add(e.uniqueKey);
+      }
+      addAll(list);
+      notifyListeners();
+    } catch (e) {
+      Logger().e(e);
+    }
+  }
+
+  Future<void> _saveCache(List<HdkFindItem> items) async {
+    if (items.isEmpty) return;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(
+          '$_cacheKey-$itemType', jsonEncode(items.map((e) => e.toJson()).toList()));
+    } catch (e) {
+      Logger().e(e);
+    }
+  }
+
   @override
   Future<bool> loadData([bool isLoadMoreAction = false]) async {
+    final isFirstPage = !isLoadMoreAction && _minId == 1;
+    // 首页首次加载:先灌本地缓存(同步等待,列表立即有内容)
+    if (isFirstPage) await loadCache();
     try {
       final page = await MyNewApiByHdkFind()
           .request(R(showDefaultLoading: false, data: {
@@ -26,7 +67,18 @@ class HdkFindResponse extends MyLoadingModel<HdkFindItem> {
       }));
       _minId = page.nextMinId;
       final fresh = page.items.where((e) => _seen.add(e.uniqueKey)).toList();
-      addAll(fresh);
+      if (isFirstPage && page.items.isNotEmpty) {
+        // 首屏新数据:清空旧缓存项再写入,保证刷新后不混杂
+        clear();
+        _seen.clear();
+        for (final e in page.items) {
+          _seen.add(e.uniqueKey);
+        }
+        addAll(page.items.where((e) => e.showText.isNotEmpty || e.images.isNotEmpty));
+        _saveCache(page.items);
+      } else {
+        addAll(fresh);
+      }
       _hasMore = page.items.isNotEmpty;
       return true;
     } catch (e) {
@@ -138,13 +190,51 @@ class _HdkFindIndexState extends State<HdkFindIndex> {
 }
 
 ///好货专场列表数据源(好单库CMS subjectHot,min_id 游标翻页)
+///冷启动先显示本地缓存(秒开),再后台拉新数据。
 class HdkSubjectResponse extends MyLoadingModel<HdkSubject> {
   int _minId = 1;
   bool _hasMore = true;
   final _seen = <String>{};
+  bool _cacheLoaded = false;
+
+  static const _cacheKey = 'hdk_subject_cache_v1';
+
+  Future<void> loadCache() async {
+    if (_cacheLoaded) return;
+    _cacheLoaded = true;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString(_cacheKey);
+      if (raw == null || raw.isEmpty) return;
+      final list = (jsonDecode(raw) as List)
+          .map((e) => HdkSubject.fromJson(e as Map<String, dynamic>))
+          .where((e) => e.goods.isNotEmpty || e.showText.isNotEmpty)
+          .toList();
+      if (list.isEmpty) return;
+      for (final e in list) {
+        _seen.add(e.uniqueKey);
+      }
+      addAll(list);
+      notifyListeners();
+    } catch (e) {
+      Logger().e(e);
+    }
+  }
+
+  Future<void> _saveCache(List<HdkSubject> items) async {
+    if (items.isEmpty) return;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(_cacheKey, jsonEncode(items.map((e) => e.toJson()).toList()));
+    } catch (e) {
+      Logger().e(e);
+    }
+  }
 
   @override
   Future<bool> loadData([bool isLoadMoreAction = false]) async {
+    final isFirstPage = !isLoadMoreAction && _minId == 1;
+    if (isFirstPage) await loadCache();
     try {
       final page = await MyNewApiByHdkSubject()
           .request(R(showDefaultLoading: false, data: {
@@ -153,7 +243,17 @@ class HdkSubjectResponse extends MyLoadingModel<HdkSubject> {
       _minId = page.nextMinId;
       final fresh =
           page.subjects.where((e) => _seen.add(e.uniqueKey)).toList();
-      addAll(fresh);
+      if (isFirstPage && page.subjects.isNotEmpty) {
+        clear();
+        _seen.clear();
+        for (final e in page.subjects) {
+          _seen.add(e.uniqueKey);
+        }
+        addAll(page.subjects.where((e) => e.goods.isNotEmpty || e.showText.isNotEmpty));
+        _saveCache(page.subjects);
+      } else {
+        addAll(fresh);
+      }
       _hasMore = page.subjects.isNotEmpty;
       return true;
     } catch (e) {
@@ -184,7 +284,7 @@ class _FindTopTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: Colors.white,
+      color: context.cardColor,
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
@@ -202,7 +302,9 @@ class _FindTopTabs extends StatelessWidget {
                             fontWeight: FontWeight.bold,
                             color: active == type
                                 ? const Color(0xFFE22B33)
-                                : const Color(0xFF333333))),
+                                : (context.isDarkModel
+                                    ? Colors.white70
+                                    : const Color(0xFF333333)))),
                     const SizedBox(height: 6),
                     //选中项红色短横线
                     Container(
@@ -237,7 +339,7 @@ class _FindGoodsCard extends ConsumerWidget {
       padding: const EdgeInsets.all(12),
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.cardColor,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -266,11 +368,13 @@ class _FindGoodsCard extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('羊毛精选',
+                    Text('羊毛精选',
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF222222))),
+                            color: context.isDarkModel
+                                ? Colors.white
+                                : const Color(0xFF222222))),
                     if (item.timeText.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(item.timeText,
@@ -308,8 +412,12 @@ class _FindGoodsCard extends ConsumerWidget {
           if (item.showText.isNotEmpty)
             SelectableText(
               item.showText,
-              style: const TextStyle(
-                  fontSize: 14, height: 1.45, color: Color(0xFF333333)),
+              style: TextStyle(
+                  fontSize: 14,
+                  height: 1.45,
+                  color: context.isDarkModel
+                      ? Colors.white70
+                      : const Color(0xFF333333)),
             ),
           //九宫格图(3列)
           if (item.images.isNotEmpty) ...[
@@ -342,7 +450,9 @@ class _FindGoodsCard extends ConsumerWidget {
             child: Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: const Color(0xFFF8F8F8),
+                color: context.isDarkModel
+                    ? const Color(0xFF2E2E2E)
+                    : const Color(0xFFF8F8F8),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
@@ -368,10 +478,12 @@ class _FindGoodsCard extends ConsumerWidget {
                         Text(item.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFF333333))),
+                                color: context.isDarkModel
+                                    ? Colors.white
+                                    : const Color(0xFF333333))),
                         const SizedBox(height: 6),
                         Row(
                           children: [
@@ -399,13 +511,17 @@ class _FindGoodsCard extends ConsumerWidget {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 5, vertical: 1),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFFFE9E9),
+                                  color: context.isDarkModel
+                                      ? const Color(0xFF4A2326)
+                                      : const Color(0xFFFFE9E9),
                                   borderRadius: BorderRadius.circular(3),
                                 ),
                                 child: Text('${_fmtPrice(item.coupon)}元券',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                         fontSize: 10,
-                                        color: Color(0xFFFC3650))),
+                                        color: context.isDarkModel
+                                            ? const Color(0xFFFC6B7A)
+                                            : const Color(0xFFFC3650))),
                               ),
                             ],
                             const Spacer(),

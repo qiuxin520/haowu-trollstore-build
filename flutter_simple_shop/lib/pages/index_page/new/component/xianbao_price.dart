@@ -450,12 +450,15 @@ XianbaoPriceEntry? matchXianbaoPrice(
   final titleRaw = product.dtitle.trim().isNotEmpty
       ? product.dtitle.trim()
       : product.title.trim();
-  return matchXianbaoEntryByTitle(titleRaw, entries);
+  return matchXianbaoEntryByTitle(titleRaw, entries, mainPicKey: picKey);
 }
 
 ///只按标题核心词匹配线报（省钱助手等只有关键词、没有商品图的场景复用）。
+///[mainPicKey] 可选：商品主图 O1CN 指纹。传入后，线报图有不同 O1CN 的会被排除，
+///专治不同品牌靠通用词串线报（首页瀑布流与详情页酷品推荐统一规则）。
 XianbaoPriceEntry? matchXianbaoEntryByTitle(
-    String titleRaw, List<XianbaoPriceEntry> entries) {
+    String titleRaw, List<XianbaoPriceEntry> entries,
+    {String mainPicKey = ''}) {
   if (entries.isEmpty || titleRaw.trim().isEmpty) return null;
   final cleanTitle = _cleanXbText(titleRaw);
   if (cleanTitle.length < 4) return null;
@@ -480,6 +483,12 @@ XianbaoPriceEntry? matchXianbaoEntryByTitle(
       .toList();
 
   for (final e in entries) {
+    //主图差异排除:两边都有 O1CN 指纹但不同 → 不是同款,跳过标题兜底。
+    //与详情页酷品推荐同规则,避免首页瀑布流把不同品牌串成同款线报价。
+    if (mainPicKey.isNotEmpty && e.image.trim().isNotEmpty) {
+      final imgKey = _xbPicKey(e.image.trim());
+      if (imgKey.isNotEmpty && imgKey != mainPicKey) continue;
+    }
     final h = _cleanXbText(e.matchText);
     if (h.length < minLen || !_isXbCoreWord(h)) continue;
     for (final c in usable) {

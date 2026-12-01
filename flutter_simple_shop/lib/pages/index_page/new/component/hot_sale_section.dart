@@ -12,6 +12,68 @@ const Color _kSeckillPrice = Color(0xFFFF2B22); // 价格 .my
 const double _kHomePriceFontSize = 19;
 const double _kHomePriceSymbolFontSize = 12;
 
+///首页模块本地缓存工具(与「小编推荐」同一套 SharedPreferences 方案):
+///冷启动先把上次数据灌进界面(秒开),再后台拉网络新数据覆盖。
+///缓存读写失败一律静默降级,不影响主流程。
+class _HomeCache<T> {
+  final String key;
+  final T Function(dynamic json) decode;
+  final Object Function(T data) encode;
+
+  const _HomeCache({
+    required this.key,
+    required this.decode,
+    required this.encode,
+  });
+
+  Future<T?> read() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString(key);
+      if (raw == null || raw.isEmpty) return null;
+      return decode(jsonDecode(raw));
+    } catch (e) {
+      Logger().e(e);
+      return null;
+    }
+  }
+
+  Future<void> write(T data) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(key, jsonEncode(encode(data)));
+    } catch (e) {
+      Logger().e(e);
+    }
+  }
+}
+
+///首页模块缓存键(带版本号,将来结构变更直接升级 key 避免解析旧数据崩溃)
+const _kHotSaleCacheKey = 'home_hot_sale_cache_v1';
+const _kFlashSaleCacheKey = 'home_flash_sale_cache_v1';
+const _kChoiceGoodsCacheKey = 'home_choice_goods_cache_v1';
+const _kChaoshiGoodsCacheKey = 'home_chaoshi_goods_cache_v1';
+
+///通用「缓存优先+后台刷新」数据流:先发缓存(有则秒开),再发网络结果。
+///[cache] 缓存读写器;[fetch] 网络请求;[isEmpty] 判断数据是否为空;
+///网络失败时若已有缓存则吞掉异常(继续展示缓存),无缓存才抛给 UI 显示错误态。
+Stream<T> _cacheFirstStream<T>({
+  required _HomeCache<T> cache,
+  required Future<T> Function() fetch,
+  required bool Function(T data) isEmpty,
+}) async* {
+  final cached = await cache.read();
+  if (cached != null && !isEmpty(cached)) yield cached;
+  try {
+    final fresh = await fetch();
+    if (!isEmpty(fresh)) await cache.write(fresh);
+    yield fresh;
+  } catch (e) {
+    if (cached == null || isEmpty(cached)) rethrow;
+    //已有缓存:静默保留旧数据,等下次刷新
+  }
+}
+
 ///首页线报公告条(对接底栏"优惠线报"同源数据:好单库v3实时线报):
 ///左侧红色"线报"标签+轮换真实线报文案,点击跳转底栏优惠线报页
 ///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉、不闪小羊;
@@ -183,17 +245,27 @@ final _flashSaleTick = StreamProvider.autoDispose<int>((ref) async* {
 ///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉、不闪小羊;
 ///数据靠 5 分钟刻度(_flashSaleTick)刷新。
 final _flashSaleProvider =
-    FutureProvider<MyDdqData>((ref) async {
+    StreamProvider<MyDdqData>((ref) async* {
   //只按5分钟刻度刷新数据,不再随首页重建/详情页返回实时重拉
   ref.watch(_flashSaleTick);
-  try {
-    return await MyNewApiByDdqGoods().request(const RequestParams(
-        showDefaultLoading: false, data: {'pageId': '1', 'pageSize': '10'}));
-  } catch (_) {
-    await Future.delayed(const Duration(milliseconds: 600));
-    return await MyNewApiByDdqGoods().request(const RequestParams(
-        showDefaultLoading: false, data: {'pageId': '1', 'pageSize': '10'}));
-  }
+  Future<MyDdqData> fetch() => MyNewApiByDdqGoods().request(const RequestParams(
+      showDefaultLoading: false, data: {'pageId': '1', 'pageSize': '10'}));
+  yield* _cacheFirstStream<MyDdqData>(
+    cache: _HomeCache<MyDdqData>(
+      key: _kFlashSaleCacheKey,
+      decode: (raw) => MyDdqData.fromJson(raw as Map<String, dynamic>),
+      encode: (data) => data.toJson(),
+    ),
+    fetch: () async {
+      try {
+        return await fetch();
+      } catch (_) {
+        await Future.delayed(const Duration(milliseconds: 600));
+        return await fetch();
+      }
+    },
+    isEmpty: (data) => data.goodsList.isEmpty,
+  );
 });
 
 class FlashSaleSection extends ConsumerStatefulWidget {
@@ -373,6 +445,8 @@ class _FlashSaleSectionState extends ConsumerState<FlashSaleSection> {
         ),
         const SizedBox(height: 10),
         ref.watch(_flashSaleProvider).when(
+              //定时刷新期间保留缓存数据,不闪回空白
+              skipLoadingOnRefresh: true,
               data: (data) {
                 if (data.goodsList.isEmpty) {
                   return _FlashSalePlaceholder(
@@ -423,9 +497,8 @@ class _FlashSaleSectionState extends ConsumerState<FlashSaleSection> {
                   ),
                 );
               },
-              loading: () => SizedBox(
-                  height: compact ? 170 : 200,
-                  child: Center(child: SheepLoading())),
+              //一进首页不显示小羊,与其它模块一致用空白占位(保留高度避免布局跳动)
+              loading: () => SizedBox(height: compact ? 170 : 200),
               error: (e, s) => _FlashSalePlaceholder(
                   height: compact ? 170 : 200,
                   icon: Icons.cloud_off,
@@ -590,17 +663,29 @@ class _FlashSaleGoodsItem extends StatelessWidget {
 ///前端每 5 分钟自动重拉,后端 /top 缓存 30 秒;定时拉一次即可保持数据新鲜、减少请求
 ///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉、不闪小羊;
 ///数据靠 5 分钟定时器 + 下拉刷新更新。
-final _hotSaleProvider = FutureProvider<List<Product>>((ref) async {
+final _hotSaleProvider = StreamProvider<List<Product>>((ref) async* {
   ref.watch(_homeRefreshTick);
   Future<List<Product>> fetch() => MyNewApiByTopGoods().request(const RequestParams(
       showDefaultLoading: false,
       data: {'rankType': '1', 'pageId': '1', 'pageSize': '2'}));
-  try {
-    return await fetch();
-  } catch (_) {
-    await Future.delayed(const Duration(milliseconds: 500));
-    return await fetch();
-  }
+  yield* _cacheFirstStream<List<Product>>(
+    cache: _HomeCache<List<Product>>(
+      key: _kHotSaleCacheKey,
+      decode: (raw) => (raw as List)
+          .map((e) => Product.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      encode: (data) => data.map((e) => e.toJson()).toList(),
+    ),
+    fetch: () async {
+      try {
+        return await fetch();
+      } catch (_) {
+        await Future.delayed(const Duration(milliseconds: 500));
+        return await fetch();
+      }
+    },
+    isEmpty: (data) => data.isEmpty,
+  );
 });
 
 class HotSaleSection extends ConsumerStatefulWidget {
@@ -749,9 +834,8 @@ class _HotSaleSectionState extends ConsumerState<HotSaleSection> {
                         ),
                       );
               },
-              loading: () => const SizedBox(
-                  height: 170,
-                  child: Center(child: SheepLoading())),
+              //一进首页不显示小羊,与其它模块一致用空白占位(保留高度避免布局跳动)
+              loading: () => const SizedBox(height: 170),
               error: (e, s) => const SizedBox(
                   height: 170,
                   child: Center(child: Text('热销榜加载失败,下拉重试'))),
@@ -897,7 +981,7 @@ class _HotSaleGoodsItem extends StatelessWidget {
 ///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉、不闪小羊;
 ///数据靠 5 分钟定时器 + 下拉刷新更新。
 final _choiceGoodsProvider =
-    FutureProvider<List<Product>>((ref) async {
+    StreamProvider<List<Product>>((ref) async* {
   ref.watch(_homeRefreshTick);
   Future<List<Product>> fetch() => MyNewApiBySimpleGoodsList(
           '/tkapi/api/v1/dtk/apis/ffquan-search')
@@ -909,18 +993,26 @@ final _choiceGoodsProvider =
         'activityGroup': '1,3,4,6,11',
         'version': 'v1.0.0',
       }));
-  try {
-    //上游偶发卡顿时后端要重试多次,前端加超时兜底,避免「大家都在领」永久转小羊
-    return await fetch().timeout(const Duration(seconds: 12));
-  } catch (_) {
-    //偶发限流自动重试一次(同样带超时)
-    await Future.delayed(const Duration(milliseconds: 600));
-    try {
-      return await fetch().timeout(const Duration(seconds: 12));
-    } catch (_) {
-      return const <Product>[];
-    }
-  }
+  yield* _cacheFirstStream<List<Product>>(
+    cache: _HomeCache<List<Product>>(
+      key: _kChoiceGoodsCacheKey,
+      decode: (raw) => (raw as List)
+          .map((e) => Product.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      encode: (data) => data.map((e) => e.toJson()).toList(),
+    ),
+    fetch: () async {
+      try {
+        //上游偶发卡顿时后端要重试多次,前端加超时兜底,避免永久转小羊
+        return await fetch().timeout(const Duration(seconds: 12));
+      } catch (_) {
+        //偶发限流自动重试一次(同样带超时)
+        await Future.delayed(const Duration(milliseconds: 600));
+        return await fetch().timeout(const Duration(seconds: 12));
+      }
+    },
+    isEmpty: (data) => data.isEmpty,
+  );
 });
 
 class ChoiceGoodsSection extends ConsumerStatefulWidget {
@@ -1141,9 +1233,8 @@ class _ChoiceGoodsSectionState extends ConsumerState<ChoiceGoodsSection> {
               ],
             );
           },
-          loading: () => const SizedBox(
-              height: 280,
-              child: Center(child: SheepLoading())),
+          //一进首页不显示小羊,与其它模块一致用空白占位(保留高度避免布局跳动)
+          loading: () => const SizedBox(height: 280),
           error: (e, s) => _FlashSalePlaceholder(
               height: 280,
               icon: Icons.local_offer_outlined,
@@ -1343,15 +1434,25 @@ class _LeftFractionClipper extends CustomClipper<Rect> {
 ///常驻缓存(不用 autoDispose):滚出视口不销毁,滚回来不重拉、不闪小羊;
 ///数据靠下拉刷新(_homeRefreshTick)更新。
 final _chaoshiGoodsProvider =
-    FutureProvider<List<Product>>((ref) async {
+    StreamProvider<List<Product>>((ref) async* {
   ref.watch(_homeRefreshTick);
-  return MyNewApiBySimpleGoodsList('/tkapi/api/v1/dtk/apis/goods')
-      .request(const RequestParams(showDefaultLoading: false, data: {
-    'tchaoshi': '1',
-    'sort': '2',
-    'pageId': '1',
-    'pageSize': '30',
-  }));
+  yield* _cacheFirstStream<List<Product>>(
+    cache: _HomeCache<List<Product>>(
+      key: _kChaoshiGoodsCacheKey,
+      decode: (raw) => (raw as List)
+          .map((e) => Product.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      encode: (data) => data.map((e) => e.toJson()).toList(),
+    ),
+    fetch: () => MyNewApiBySimpleGoodsList('/tkapi/api/v1/dtk/apis/goods')
+        .request(const RequestParams(showDefaultLoading: false, data: {
+      'tchaoshi': '1',
+      'sort': '2',
+      'pageId': '1',
+      'pageSize': '30',
+    })),
+    isEmpty: (data) => data.isEmpty,
+  );
 });
 
 class ChaoshiSection extends ConsumerWidget {

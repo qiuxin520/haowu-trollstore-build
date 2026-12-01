@@ -10,37 +10,47 @@ class CategoryIndexPage extends ConsumerStatefulWidget {
 class CategoryIndexPageState extends ConsumerState<CategoryIndexPage> {
   int current = 0;
 
-  /// 顶部红色渐变搜索栏(参考站/classify样式)
+  /// 顶部搜索栏(参考站样式:牛吉祥物+白底红边搜索框)
   Widget _renderHeader() {
     return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Color(0xFFFF1F4B), Color(0xFFFE3B35)],
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-        ),
-      ),
+      color: Colors.white,
       padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top + 8),
-      child: GestureDetector(
-        onTap: () {
-          context.navToWidget(to: const SearchPage());
-        },
-        child: Container(
-          height: 36,
-          margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: (Colors.white),
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.search, size: 18, color: Color(0xFF999999)),
-              const SizedBox(width: 6),
-              Text('输入商品名称或粘贴宝贝标题搜索',
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade500)),
-            ],
-          ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // 左侧牛吉祥物(app-logo后台可配,默认牛头像)
+            const Logo(),
+            const SizedBox(width: 8),
+            // 搜索框:白底+主红细边
+            Expanded(
+              child: GestureDetector(
+                onTap: () {
+                  context.navToWidget(to: const SearchPage());
+                },
+                child: Container(
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFF5252B), width: 1.5),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(CupertinoIcons.search,
+                          size: 18, color: Color(0xFF999999)),
+                      const SizedBox(width: 6),
+                      Text('输入或者粘贴关键词 支持淘宝天猫京东拼多多',
+                          style: TextStyle(
+                              fontSize: 12, color: Colors.grey.shade500)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

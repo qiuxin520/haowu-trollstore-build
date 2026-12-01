@@ -37,6 +37,7 @@ part 'full_api.dart';
 part 'get_user_by_token.dart';
 part 'grid_menu_api.dart';
 part 'hot_search_api.dart';
+part 'img_phash_api.dart';
 part 'jutuike_api.dart';
 part 'jutuike_wap_api.dart';
 part 'product_detail_info.dart';

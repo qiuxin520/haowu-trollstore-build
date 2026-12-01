@@ -148,7 +148,7 @@ class SearchPageState extends ConsumerState<SearchPage> {
                       activePlatform: _activePlatform,
                       onPlatformChanged: (i) =>
                           setState(() => _activePlatform = i),
-                      showBanner: true,
+                      showBanner: false,
                       showBack: true,
                       showHotKeys: false,
                       autoFocus: true,

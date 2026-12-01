@@ -66,6 +66,11 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
   ///指纹完全一致,是跨体系判同款最可靠的依据;优先于好单库线报匹配。
   List<HdkXianbaoItem> _dtkXbItems = const [];
 
+  ///商品主图 + 线报图的 pHash 结果(O1CN 缺失时的同款兜底)。
+  ///异步拉取后 setState 触发酷品推荐重算;拉取失败保持空,功能退化为原 O1CN+标题逻辑。
+  ImgPhashResult _imgPhash = const ImgPhashResult();
+  String _imgPhashKey = ''; //已拉取过的 (主图+线报图集合) 指纹,避免重复请求
+
   ///线报有效性检测已停用(活动页/会场链接无法转商品推广链但本身有效),不再缓存失效状态。
 
   /// 省钱方案(凑单建议 + 优惠最大化路径),来自海纳真实好价。
@@ -234,6 +239,16 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
         }
       }
       if (!hit) continue;
+
+      //pHash 二次确认(O1CN 缺失时的图片层兜底):
+      //标题命中只是"候选",不能单独判同款。当 pHash 结果可用且主图无 O1CN 时,
+      //若两张图被判定为不同图(汉明距离 >3),否决这条标题命中,专治不同品牌靠通用词串线报。
+      //pHash 算不出(图床不支持/网络失败)返回 null,不否决,保持原逻辑避免功能退化。
+      if (!hasMainO1cn && _imgPhash.hashes.isNotEmpty && img.isNotEmpty) {
+        final same = _imgPhash.isSame(mainPic, img);
+        if (same == false) continue; //明确不同图 → 否决
+      }
+
       final hasStep = item.contentLines
           .any((s) => s.urls.isNotEmpty || s.itemIds.isNotEmpty);
       if (hasStep || item.url.trim().isNotEmpty) return item;
@@ -273,8 +288,38 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
           _xianbaoItems = pool.hdkItems;
           _dtkXbItems = pool.dtkItems;
         });
+        _loadImgPhash();
       });
     });
+  }
+
+  ///后台拉取商品主图 + 候选线报图的 pHash,供 O1CN 缺失时做同款兜底。
+  ///只在 O1CN 真正缺失时才发请求(最省):当前商品主图有 O1CN 就跳过。
+  Future<void> _loadImgPhash() async {
+    final p = info;
+    if (p == null) return;
+    final mainPic = p.mainPic.trim();
+    //主图有 O1CN 时走精确比对即可,不必算 pHash
+    final hasO1cn = RegExp(r'O1CN[0-9A-Za-z]+').hasMatch(mainPic);
+    if (hasO1cn) return;
+
+    final urls = <String>{if (mainPic.isNotEmpty) mainPic};
+    for (final item in [..._dtkXbItems, ..._xianbaoItems]) {
+      final img = item.image.trim();
+      if (img.isNotEmpty && !RegExp(r'O1CN[0-9A-Za-z]+').hasMatch(img)) {
+        urls.add(img);
+      }
+    }
+    if (urls.length < 2) return; //没有可比的线报图
+
+    final key = urls.toList()..sort();
+    final fingerprint = key.join('|');
+    if (fingerprint == _imgPhashKey) return;
+    _imgPhashKey = fingerprint;
+
+    final result = await ImgPhashApi.fetch(key);
+    if (!mounted || result.hashes.isEmpty) return;
+    setState(() => _imgPhash = result);
   }
 
   void addScrollListener() {
@@ -2008,6 +2053,7 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
       }
       //比价取低:CMS 到手价(含平台促销)低于列表价时覆盖显示
       _alignCheapestPrice();
+      _loadImgPhash();
       return 'success';
     }
     try {
@@ -2035,6 +2081,8 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
         //「为你推荐」首选大淘客猜你喜欢接口,similarList 仅作即时占位
         _loadSimilarRecommend(widget.goodsId);
         if (similarGoods.isEmpty) _loadFallbackRecommend(t);
+        //O1CN 缺失时后台算 pHash,供酷品推荐同款兜底
+        _loadImgPhash();
       }
       return 'success';
     } catch (e) {

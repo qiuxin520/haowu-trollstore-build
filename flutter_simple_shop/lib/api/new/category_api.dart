@@ -1,7 +1,9 @@
 part of 'part.dart';
 
 class MyNewApiByCategoryApi extends MyBaseApi<List<Category>> {
-  MyNewApiByCategoryApi() : super('/tkapi/api/v1/dtk/apis/categorys');
+  /// 分类页超级分类:左侧一级分类沿用大淘客,右侧二级分类用好单库超级分类API的名称+图标。
+  /// 后端 /api/hdk/super-category 返回结构与原 categorys 一致,前端无需改动模型。
+  MyNewApiByCategoryApi() : super('/api/hdk/super-category');
 
   @override
   List<Category> covertToModel(DartTypeModel data, RequestParams param) {
