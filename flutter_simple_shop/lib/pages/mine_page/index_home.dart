@@ -21,7 +21,9 @@ class MineIndexHome extends StatelessWidget {
               margin: const EdgeInsets.fromLTRB(12, 4, 12, 12),
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.isDarkModel
+                    ? const Color(0xFF1E1E1E)
+                    : Colors.white,
                 borderRadius: BorderRadius.circular(14),
                 boxShadow: [
                   BoxShadow(
@@ -36,12 +38,14 @@ class MineIndexHome extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Text(
+                      Text(
                         '常用工具',
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF1F2424),
+                          color: context.isDarkModel
+                              ? Colors.white
+                              : const Color(0xFF1F2424),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -49,15 +53,19 @@ class MineIndexHome extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFDDF5F7),
+                          color: context.isDarkModel
+                              ? const Color(0xFF123A40)
+                              : const Color(0xFFDDF5F7),
                           borderRadius: BorderRadius.circular(4),
                         ),
-                        child: const Text(
+                        child: Text(
                           'TOOLS',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
-                            color: Color(0xFF5BAFBA),
+                            color: context.isDarkModel
+                                ? const Color(0xFF6BC5D0)
+                                : const Color(0xFF5BAFBA),
                             letterSpacing: 1,
                           ),
                         ),
@@ -65,7 +73,11 @@ class MineIndexHome extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  const Divider(height: 1, color: Color(0xFFEEEEEE)),
+                  Divider(
+                      height: 1,
+                      color: context.isDarkModel
+                          ? const Color(0xFF333333)
+                          : const Color(0xFFEEEEEE)),
                   const SizedBox(height: 14),
                   GridView.count(
                     crossAxisCount: 4,
@@ -86,14 +98,16 @@ class MineIndexHome extends StatelessWidget {
     );
   }
 
-  /// 顶部用户卡片:头像 + 昵称 + 标语
+  /// 顶部用户卡片:头像 + 昵称 + 标语(深色下用暗青渐变,保持品牌色系)
   Widget _buildHeader(BuildContext context) {
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 8),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFEAF9FA), Color(0xFFF7FDFD)],
+        gradient: LinearGradient(
+          colors: context.isDarkModel
+              ? const [Color(0xFF16343A), Color(0xFF0F2226)]
+              : const [Color(0xFFEAF9FA), Color(0xFFF7FDFD)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -110,14 +124,19 @@ class MineIndexHome extends StatelessWidget {
               errorBuilder: (_, __, ___) => Container(
                 width: 58,
                 height: 58,
-                color: const Color(0xFFDDF5F7),
-                child: const Icon(Icons.shopping_bag,
-                    size: 30, color: Color(0xFF5BAFBA)),
+                color: context.isDarkModel
+                    ? const Color(0xFF123A40)
+                    : const Color(0xFFDDF5F7),
+                child: Icon(Icons.shopping_bag,
+                    size: 30,
+                    color: context.isDarkModel
+                        ? const Color(0xFF6BC5D0)
+                        : const Color(0xFF5BAFBA)),
               ),
             ),
           ),
           const SizedBox(width: 14),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -126,13 +145,19 @@ class MineIndexHome extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 19,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF1F2424),
+                    color: context.isDarkModel
+                        ? Colors.white
+                        : const Color(0xFF1F2424),
                   ),
                 ),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
                 Text(
                   '分享好物,一起省钱',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF8A9696)),
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: context.isDarkModel
+                          ? const Color(0xFF9EAAAA)
+                          : const Color(0xFF8A9696)),
                 ),
               ],
             ),
@@ -289,14 +314,21 @@ class _ToolCell extends StatelessWidget {
             child: Center(
               child: entry.iconWidget ??
                   Icon(entry.icon ?? Icons.apps,
-                      size: 26, color: const Color(0xFF2E3B3B)),
+                      size: 26,
+                      color: context.isDarkModel
+                          ? const Color(0xFFB8C2C2)
+                          : const Color(0xFF2E3B3B)),
             ),
           ),
           const SizedBox(height: 8),
           Text(
             entry.label,
             maxLines: 1,
-            style: const TextStyle(fontSize: 12, color: Color(0xFF3A4444)),
+            style: TextStyle(
+                fontSize: 12,
+                color: context.isDarkModel
+                    ? const Color(0xFFB8C2C2)
+                    : const Color(0xFF3A4444)),
           ),
         ],
       ),

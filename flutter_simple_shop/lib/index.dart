@@ -22,6 +22,8 @@ import 'package:webview_flutter/webview_flutter.dart'
 import 'package:webview_flutter_android/webview_flutter_android.dart'
     as android_webview;
 
+import 'service/client_report.dart';
+
 import 'api/apis.dart';
 import 'api/new/part.dart';
 import 'cache/index.dart';
@@ -58,6 +60,7 @@ export 'modals/index.dart';
 export 'provider/index.dart';
 export 'repository/index.dart';
 export 'service/index.dart';
+export 'service/client_report.dart';
 export 'util/index.dart';
 export 'widgets/index.dart';
 
@@ -68,6 +71,9 @@ part 'init.dart';
 part 'provider/riverpod/text_list_provider.dart';
 part 'router.dart';
 part 'test.dart';
+
+///页面首帧耗时/异常上报观察者:挂在 GoRouter 的 observers 上
+final kPerfRouteObserver = PerfRouteObserver();
 
 ///详情页路由参数:携带剪贴板识别出的库外商品数据,
 ///供 APP 内详情页直接渲染(避免按 goodsId 请求大淘客详情接口报 10099)。

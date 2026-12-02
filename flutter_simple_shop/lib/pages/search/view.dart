@@ -159,7 +159,9 @@ class SearchPageState extends ConsumerState<SearchPage> {
                       Container(
                         margin: const EdgeInsets.fromLTRB(12, 2, 12, 0),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: context.isDarkModel
+                              ? const Color(0xFF242631)
+                              : Colors.white,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Column(

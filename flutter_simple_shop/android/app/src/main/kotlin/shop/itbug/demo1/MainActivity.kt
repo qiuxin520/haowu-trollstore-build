@@ -115,6 +115,23 @@ class MainActivity : FlutterActivity() {
 
                     "getDiagnostics" -> result.success(buildDiagnostics())
 
+                    // 原生崩溃补报：读出上次崩溃写入的 last_crash.json 并清理(读后即删)
+                    "getLastNativeCrash" -> {
+                        val f = File(filesDir, "last_crash.json")
+                        val content = if (f.exists()) {
+                            try {
+                                val c = f.readText()
+                                f.delete()
+                                c
+                            } catch (e: Exception) {
+                                null
+                            }
+                        } else {
+                            null
+                        }
+                        result.success(content)
+                    }
+
                     else -> result.notImplemented()
                 }
             }
@@ -138,6 +155,21 @@ class MainActivity : FlutterActivity() {
     private fun openByAlibc(url: String, callback: (Boolean, String) -> Unit) {
         if (url.isBlank()) {
             callback(false, "链接为空")
+            return
+        }
+        // 模拟器没有百川 arm native 库，调 SDK 会让后台线程 JNI 崩溃并杀进程，直接走兜底
+        if (HaowuanliApplication.isX86Emulator) {
+            lastOpenError = "x86 emulator: skip baichuan, use native fallback"
+            callback(false, "x86_emulator_skip_baichuan")
+            return
+        }
+        // 冷启动延迟窗口内 init 还没开始：立即补初始化（下一次打开就能走百川），
+        // 本次先走原生兜底唤端，不阻塞用户
+        if (!HaowuanliApplication.initStarted) {
+            Log.i(TAG, "openByAlibc before delayed init: trigger startInit now")
+            HaowuanliApplication.startInit(application)
+            lastOpenError = "baichuan init pending, use native fallback this time"
+            callback(false, "sdk_init_pending_native_fallback")
             return
         }
         val handler = Handler(Looper.getMainLooper())
@@ -294,6 +326,23 @@ class MainActivity : FlutterActivity() {
     private fun buildDiagnostics(): Map<String, Any> {
         val m = HashMap<String, Any>()
         m["platform"] = "android"
+        if (HaowuanliApplication.isX86Emulator) {
+            m["sdk"] = "x86 emulator (baichuan disabled)"
+            m["initOk"] = false
+            m["initCallback"] = HaowuanliApplication.initCallback
+            m["initError"] = HaowuanliApplication.initError
+            m["deviceAndroid"] = "API ${Build.VERSION.SDK_INT} / ${Build.MANUFACTURER} ${Build.MODEL}"
+            m["packageName"] = packageName
+            m["versionName"] = try {
+                packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+            } catch (t: Throwable) {
+                "err:${t.javaClass.simpleName}"
+            }
+            m["lastOpenError"] = lastOpenError
+            m["taobaoInstalled"] = isPackageInstalled("com.taobao.taobao")
+            m["tmallInstalled"] = isPackageInstalled("com.tmall.wireless")
+            return m
+        }
         m["sdk"] = "百川电商 SDK $SDK_DESC"
         m["packageName"] = packageName
         m["versionName"] = try {
@@ -302,6 +351,8 @@ class MainActivity : FlutterActivity() {
             "err:${t.javaClass.simpleName}"
         }
         m["initOk"] = HaowuanliApplication.initOk
+        m["initStarted"] = HaowuanliApplication.initStarted
+        m["initDelayMs"] = HaowuanliApplication.INIT_DELAY_MS
         m["initCallback"] = HaowuanliApplication.initCallback
         m["initError"] = HaowuanliApplication.initError
         val guard = try { AlibcSecurityGuard.getInstance() } catch (t: Throwable) { null }
@@ -357,15 +408,18 @@ class MainActivity : FlutterActivity() {
     }
 
     /** AlibcSecurityGuard.init() 的返回码（125=安全图校验失败 / 122=NO_DATA_FILE / 121=MISMATCH） */
-    private fun guardResultText(): String = try {
+    private fun guardResultText(): String {
+        if (HaowuanliApplication.isX86Emulator) return "x86 emulator: skipped"
+        return try {
         val r = AlibcSecurityGuard.getInstance().init()
         val cls = r.javaClass
         val code = cls.getField("a").getInt(r)
         val errCode = cls.getField("b").getInt(r)
         val msg = cls.getField("c").get(r)
         "code=$code errCode=$errCode msg=$msg"
-    } catch (t: Throwable) {
-        "err:${t.javaClass.simpleName}:${t.message}"
+        } catch (t: Throwable) {
+            "err:${t.javaClass.simpleName}:${t.message}"
+        }
     }
 
     /** 反射读 AlibcTradeCommon 静态字段（沿父类链） */

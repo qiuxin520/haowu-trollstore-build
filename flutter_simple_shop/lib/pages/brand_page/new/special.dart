@@ -457,7 +457,9 @@ class _BrandSpecialState extends ConsumerState<BrandListPage>
       });
     } catch (_) {
       if (!mounted) return;
+      //分类分组懒加载失败:标记完成防止无限重试,并提示用户下拉/再滚动可重进
       setState(() => _catDone[catId] = true);
+      utils.showMessage('分类数据加载失败,请下拉刷新重试');
     } finally {
       _catLoading = false;
     }

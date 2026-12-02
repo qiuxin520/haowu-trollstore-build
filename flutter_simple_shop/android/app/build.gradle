@@ -65,6 +65,10 @@ android {
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // 个推推送:appid 在 https://dev.getui.com 创建应用后获取,填入下方占位值
+        manifestPlaceholders = [
+            GETUI_APPID: "oFRDL1zeYYAeL1Hp2zodL5"
+        ]
     }
 
     buildTypes {
@@ -98,9 +102,14 @@ flutter {
 
 repositories {
     flatDir { dirs 'libs' }
+    // 个推 SDK 私有 Maven 仓库
+    maven { url 'https://mvn.getui.com/nexus/content/repositories/releases/' }
 }
 
 dependencies {
+    // 个推推送 SDK（官方插件从 0.2.19 起不再默认依赖,需手动引入）
+    implementation 'com.getui:gtsdk:3.3.16.0'
+    implementation 'com.getui:gtc:3.2.18.0'
     // Android 12+ 系统开屏接管：去掉粉底 logo 开屏（targetSdk 30 下平台 API 不可用，用兼容库）
     implementation 'androidx.core:core-splashscreen:1.0.1'
     testImplementation 'junit:junit:4.13.2'

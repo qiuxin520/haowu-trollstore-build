@@ -349,11 +349,15 @@ class _AiGuidePageState extends State<AiGuidePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAF9FE),
+      backgroundColor: context.isDarkModel
+          ? const Color(0xFF121212)
+          : const Color(0xFFFAF9FE),
       appBar: AppBar(
         elevation: 0,
         scrolledUnderElevation: 0,
-        backgroundColor: const Color(0xFFFFF5F6),
+        backgroundColor: context.isDarkModel
+            ? const Color(0xFF1E1E1E)
+            : const Color(0xFFFFF5F6),
         iconTheme: const IconThemeData(color: Color(0xFF333333)),
         title: Column(
           mainAxisSize: MainAxisSize.min,

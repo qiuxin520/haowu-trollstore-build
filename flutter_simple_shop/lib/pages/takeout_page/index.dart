@@ -1,4 +1,5 @@
 import '../../widgets/sheep_loading_widget.dart';
+import 'package:dd_js_util/dd_js_util.dart';
 import 'package:dd_js_util/model/models.dart';
 import 'package:flutter/material.dart';
 
@@ -89,7 +90,7 @@ class _TakeoutPageState extends State<TakeoutPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F6F8),
+      backgroundColor: context.isDarkModel ? const Color(0xFF121212) : const Color(0xFFF5F6F8),
       body: Column(
         children: [
           _buildHeader(),

@@ -1,12 +1,17 @@
+import 'dart:convert';
+
 import '../../widgets/app_refresh.dart';
+import 'package:dd_js_util/dd_js_util.dart';
 import 'package:dd_js_util/model/models.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:loading_more_list_fast/loading_more_list_fast.dart';
 import 'package:loading_more_list_library_fast/loading_more_list_library_fast.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../api/new/part.dart';
 import '../../modals/dd/product.dart';
+import '../../service/background_json.dart';
 import '../../widgets/index.dart';
 import '../../widgets/loading/custom_loading_more_widget.dart';
 import '../index.dart' as pages;
@@ -82,7 +87,7 @@ class _BigCouponIndexState extends State<BigCouponIndex>
   Widget build(BuildContext context) {
     super.build(context);
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F6F9),
+      backgroundColor: context.isDarkModel ? const Color(0xFF121212) : const Color(0xFFF5F6F9),
       body: Column(
         children: [
           // 紫色渐变头(状态栏+导航+banner)
@@ -267,17 +272,68 @@ class _BigCouponRepository extends LoadingMoreBase<Product> {
 
   int _page = 1;
   bool _hasMore = true;
+  bool _bypassCache = false;
+
+  ///本地首屏缓存有效期:30 分钟(热卖清单变化不快,命中直接秒显)
+  static const _cacheTtlMs = 30 * 60 * 1000;
+  String get _cacheKey => 'bigcoupon_list_cache_v1_$cid'
+      '${sortType}_${minCouponPrice ?? ''}_${minSales ?? ''}';
 
   @override
   Future<bool> refresh([bool notifyStateChanged = false]) {
     _page = 1;
     _hasMore = true;
+    //框架首次自动加载走 refresh()(无参),允许缓存;
+    //用户下拉刷新/失败重试走 refresh(true),强制走网络
+    if (notifyStateChanged) _bypassCache = true;
     return super.refresh(notifyStateChanged);
+  }
+
+  Future<List<Product>?> _readCache() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString(_cacheKey);
+      if (raw == null || raw.isEmpty) return null;
+      final cached = await decodeCachedListSmart(raw);
+      if (cached == null) return null;
+      if (DateTime.now().millisecondsSinceEpoch - cached.ts > _cacheTtlMs) {
+        return null;
+      }
+      final list = cached.list
+          .map((e) => Product.fromJson(
+              e is Map<String, dynamic> ? e : <String, dynamic>{}))
+          .where((p) => p.goodsId.isNotEmpty || p.title.isNotEmpty)
+          .toList();
+      return list.isEmpty ? null : list;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeCache(List<Product> list) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(_cacheKey, jsonEncode({
+        'ts': DateTime.now().millisecondsSinceEpoch,
+        'list': list.map((e) => e.toJson()).toList(),
+      }));
+    } catch (_) {}
   }
 
   @override
   Future<bool> loadData([bool isLoadMoreAction = false]) async {
     if (_page == 1) clear();
+    //首屏缓存优先:命中且未过期时直接渲染缓存第 1 页,翻页从第 2 页继续
+    if (_page == 1 && !_bypassCache) {
+      final cached = await _readCache();
+      if (cached != null) {
+        addAll(cached);
+        _page = 2;
+        _hasMore = true;
+        return true;
+      }
+    }
+    _bypassCache = false;
     try {
       //与好单库运营站"大额券热卖清单"同源:服务端代理 cmsopenapi 商品搜索
       final list = await MyNewApiBySimpleGoodsList(
@@ -293,6 +349,7 @@ class _BigCouponRepository extends LoadingMoreBase<Product> {
       }));
       if (list.isNotEmpty) {
         addAll(list);
+        if (_page == 1) _writeCache(list);
         _page++;
         _hasMore = list.length >= 100;
         return true;

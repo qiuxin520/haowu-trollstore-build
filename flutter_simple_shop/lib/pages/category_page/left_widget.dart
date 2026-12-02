@@ -63,10 +63,19 @@ class LeftWidgetItem extends StatelessWidget {
     final svg = kCategorySvgIcons[item.cname];
     final iconSize = kCategorySvgIconSizes[item.cname] ?? 21.0;
     final displayName = kCategoryDisplayNames[item.cname] ?? item.cname;
+    //深色模式:选中项背景与右侧内容区同色(#0F0F0F)形成"连通"效果,文字白色;
+    //未选中文字用中性灰,避免纯灰发灰看不清。
+    final isDark = context.isDarkModel;
+    final textColor = isDark
+        ? (isCurrent ? Colors.white : const Color(0xFF8E8E8E))
+        : (isCurrent ? const Color(0xFF222222) : const Color(0xFF333333));
+    final itemBg = isDark
+        ? (isCurrent ? const Color(0xFF0F0F0F) : Colors.transparent)
+        : (isCurrent ? Colors.white : Colors.transparent);
     return Container(
       height: 50,
       decoration: BoxDecoration(
-        color: isCurrent ? Colors.white : null,
+        color: itemBg,
         border: Border(
           left: BorderSide(
             width: 3,
@@ -86,9 +95,7 @@ class LeftWidgetItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 14,
-                      color: isCurrent
-                          ? const Color(0xFF222222)
-                          : const Color(0xFF333333),
+                      color: textColor,
                       fontWeight:
                           isCurrent ? FontWeight.bold : FontWeight.normal,
                     ),
@@ -105,8 +112,7 @@ class LeftWidgetItem extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 14,
-                color:
-                    isCurrent ? const Color(0xFF222222) : const Color(0xFF333333),
+                color: textColor,
                 fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
               ),
             ),

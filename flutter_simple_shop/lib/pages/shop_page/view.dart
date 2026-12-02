@@ -8,6 +8,7 @@ import '../../constant/index.dart';
 import '../../modals/dd/product.dart';
 import '../../widgets/index.dart';
 import '../../widgets/app_refresh.dart';
+import '../../widgets/component/goods_list_skeleton.dart';
 
 ///应用内「商家店铺」页(参考大淘客CMS店铺页):
 ///店铺头部(logo/店名/平台标识/三项评分) + 店铺推广商品瀑布流
@@ -83,7 +84,7 @@ class _ShopPageState extends State<ShopPage> {
         elevation: 0,
       ),
       body: _loading
-          ? const LoadingWidget()
+          ? const GoodsListSkeleton()
           : _error != null
               ? _buildError()
               : _goods.isEmpty

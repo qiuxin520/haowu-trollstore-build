@@ -1,8 +1,14 @@
+import 'dart:convert';
+
+import 'package:dd_js_util/dd_js_util.dart';
 import 'package:dd_js_util/model/models.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../api/new/part.dart';
 import '../../modals/dd/product.dart';
+import '../../service/background_json.dart';
+import '../../widgets/component/goods_list_skeleton.dart';
 import '../../util/index.dart';
 import '../../widgets/index.dart';
 import '../../widgets/app_refresh.dart';
@@ -40,6 +46,31 @@ class _SubdivisionRankPageState extends State<SubdivisionRankPage> {
       _loading = true;
       _error = null;
     });
+    //缓存优先:10 分钟内直接秒显,后台拉新覆盖
+    if (_goods.isEmpty) {
+      try {
+        final sp = await SharedPreferences.getInstance();
+        final raw = sp.getString('subrank_cache_v1_${widget.subdivisionId}');
+        if (raw != null && raw.isNotEmpty) {
+          final cachedPayload = await decodeCachedListSmart(raw);
+          if (cachedPayload != null &&
+              DateTime.now().millisecondsSinceEpoch - cachedPayload.ts <=
+                  10 * 60 * 1000) {
+            final cached = cachedPayload.list
+                .map((e) => Product.fromJson(
+                    e is Map<String, dynamic> ? e : <String, dynamic>{}))
+                .where((p) => p.goodsId.isNotEmpty || p.title.isNotEmpty)
+                .toList();
+            if (cached.isNotEmpty && mounted) {
+              setState(() {
+                _goods = cached;
+                _loading = false;
+              });
+            }
+          }
+        }
+      } catch (_) {}
+    }
     try {
       final list = await MyNewApiBySubdivisionRank()
           .request(RequestParams(showDefaultLoading: false, data: {
@@ -50,10 +81,20 @@ class _SubdivisionRankPageState extends State<SubdivisionRankPage> {
         _goods = list;
         _loading = false;
       });
+      if (list.isNotEmpty) {
+        SharedPreferences.getInstance().then((sp) {
+          sp.setString('subrank_cache_v1_${widget.subdivisionId}',
+              jsonEncode({
+                'ts': DateTime.now().millisecondsSinceEpoch,
+                'list': list.map((e) => e.toJson()).toList(),
+              }));
+        }).catchError((_) {});
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        //已有缓存数据时不标错误,保持展示
+        if (_goods.isEmpty) _error = e.toString();
         _loading = false;
       });
     }
@@ -62,9 +103,9 @@ class _SubdivisionRankPageState extends State<SubdivisionRankPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F5F5),
+      backgroundColor: context.isDarkModel ? const Color(0xFF121212) : const Color(0xFFF5F5F5),
       body: _loading
-          ? const LoadingWidget()
+          ? const GoodsListSkeleton()
           : _error != null
               ? _buildError()
               : _goods.isEmpty

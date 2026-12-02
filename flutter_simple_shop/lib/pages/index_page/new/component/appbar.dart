@@ -133,6 +133,10 @@ class MobileAppbar extends View implements PreferredSizeWidget {
             child: AppBar(
             backgroundColor: Colors.transparent,
             elevation: 0,
+            //必须显式传 overlay:AppBar 的 backgroundColor 是透明,
+            //它会把透明算成暗色并推断出白色状态栏图标,覆盖外层 AnnotatedRegion,
+            //导致浅色头部(#F6F6F6)上出现白底白图标。
+            systemOverlayStyle: overlay,
             leadingWidth: 58,
             leading: Padding(
               padding: const EdgeInsets.only(left: 8),

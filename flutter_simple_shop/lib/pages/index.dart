@@ -42,6 +42,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:responsive_builder/responsive_builder.dart';
 import 'package:scoped_model/scoped_model.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_ui_theme/model/theme.dart';
 import 'package:simple_ui_theme/simple_ui_theme.dart';

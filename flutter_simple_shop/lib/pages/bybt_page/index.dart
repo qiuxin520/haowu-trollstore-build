@@ -62,7 +62,7 @@ class _ByBtIndexState extends State<ByBtIndex> {
   Widget build(BuildContext context) {
     final repository = _repository;
     return Scaffold(
-      backgroundColor: const Color(0xfff5f5f5),
+      backgroundColor: context.isDarkModel ? const Color(0xFF121212) : const Color(0xfff5f5f5),
       body: Column(
         children: [
           // 固定沉浸式红色头部(状态栏+标题栏),与其他宫格一样延伸"到顶"

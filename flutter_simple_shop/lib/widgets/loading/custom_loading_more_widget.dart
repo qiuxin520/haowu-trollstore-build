@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:loading_more_list_library_fast/model/status.dart';
 
 import '../../index.dart';
+import '../component/goods_list_skeleton.dart';
 
 ///自定义加载中状态
 class CustomLoadingMoreWidgetWithSliver extends StatelessWidget {
@@ -173,7 +174,10 @@ class _FullScreenBusying extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const _LoadingMoreBusying();
+    // 首屏加载用商品卡骨架屏替代小转圈，列表页（榜单/瀑布流/9.9/大额券等）
+    // 在数据到达前就有完整布局占位，不再出现空窗期。
+    // 翻页加载仍走 _LoadingMoreBusying 的紧凑转圈，避免骨架屏闪烁。
+    return const GoodsListSkeleton();
   }
 }
 

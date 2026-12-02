@@ -1,6 +1,11 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
+
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart' hide View;
-import 'package:flutter/services.dart' show SystemChrome, SystemUiOverlayStyle;
+import 'package:flutter/services.dart'
+    show MethodChannel, SystemChrome, SystemUiOverlayStyle;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:simple_ui_theme/model/theme.dart';
@@ -36,6 +41,31 @@ String get apiBaseUrl =>
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  //===== 线上质量监控:全局异常捕获 + 性能打点(39/40 篇落地版) =====
+  //所有异常经 ClientReport 攒批上报到自建后端 /api/client-log/report
+  FlutterError.onError = (details) {
+    ClientReport.instance
+        .reportError(details.exception, details.stack ?? StackTrace.empty);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    ClientReport.instance.reportError(error, stack);
+    return true;
+  };
+  final coldStartWatch = Stopwatch()..start();
+  await ClientReport.instance.init(baseUrl: () => apiBaseUrl);
+  //Android 原生崩溃补报:上次崩溃时原生侧写入了 last_crash 文件,启动后读出上报并清理
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    Future(() async {
+      try {
+        final crash = await const MethodChannel('haowuanli/app_update')
+            .invokeMethod<String>('getLastNativeCrash');
+        if (crash != null && crash.isNotEmpty) {
+          ClientReport.instance.reportNativeCrash(crash);
+        }
+      } catch (_) {}
+    });
+  }
+
   //Web 深链保护:开屏页(SplashApp)是普通 MaterialApp(无Router),挂载时会把浏览器
   //地址重写成 '/',导致 #/xianbao 等深链丢失、GoRouter 只能落到首页。
   //index.html 在引擎启动前把原始地址存进 window.__initialHref,这里读出来,
@@ -66,18 +96,29 @@ void main() async {
       if (initialHref != null && initialHref != Uri.base.toString()) {
         restoreUrl(initialHref);
       }
-      runApp(const ProviderScope(child: DdShop()));
-      //Web 深链兜底:挂载瞬间引擎可能把地址再次重写成 '/',GoRouter 初始只能解析到
-      //首页;这里在首帧后把用户请求的原始深链路由回去,保证 #/xianbao 等直链可达。
-      if (initialHref != null) {
-        final frag = Uri.parse(initialHref).fragment;
-        if (frag.isNotEmpty && frag != '/') {
-          final target = frag.startsWith('/') ? frag : '/$frag';
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            routers.go(target);
-          });
+      //runZonedGuarded:捕获框架外逃逸的异步异常(FlutterError.onError 只兜 UI 构建异常)
+      runZonedGuarded(() {
+        runApp(const ProviderScope(child: DdShop()));
+        //冷启动耗时打点:main() 进入 → 首帧渲染完成
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          ClientReport.instance
+              .perf('app_cold_start', coldStartWatch.elapsedMilliseconds);
+          ClientReport.instance.flush();
+          //个推推送:首帧后初始化,不阻塞冷启动(Web/x86 内部自动跳过)
+          PushService.instance.init();
+        });
+        //Web 深链兜底:挂载瞬间引擎可能把地址再次重写成 '/',GoRouter 初始只能解析到
+        //首页;这里在首帧后把用户请求的原始深链路由回去,保证 #/xianbao 等直链可达。
+        if (initialHref != null) {
+          final frag = Uri.parse(initialHref).fragment;
+          if (frag.isNotEmpty && frag != '/') {
+            final target = frag.startsWith('/') ? frag : '/$frag';
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              routers.go(target);
+            });
+          }
         }
-      }
+      }, ClientReport.instance.reportError);
       //启动 2 秒后静默检查更新:后台"版本发布"里有更高版本才弹窗,否则什么都不做
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         await Future.delayed(const Duration(seconds: 2));

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../provider/riverpod/favorites/model.dart';
+import '../service/background_json.dart';
 
 ///本地收藏夹:无需登录,数据保存在设备本地(shared_preferences)
 class LocalFavorites {
@@ -25,7 +26,7 @@ class LocalFavorites {
     final raw = sp.getString(_kKey);
     if (raw != null && raw.isNotEmpty) {
       try {
-        final decoded = json.decode(raw);
+        final decoded = await decodeJsonSmart(raw);
         if (decoded is List) {
           final list = <MyFavoritesModel>[];
           for (final e in decoded) {

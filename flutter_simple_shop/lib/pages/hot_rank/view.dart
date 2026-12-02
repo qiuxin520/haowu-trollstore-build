@@ -1,10 +1,13 @@
 import '../../widgets/app_refresh.dart';
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:dd_js_util/dd_js_util.dart';
 import 'package:dd_js_util/model/models.dart';
 import 'package:flutter/material.dart';
 import 'package:loading_more_list_fast/loading_more_list_fast.dart';
 import 'package:loading_more_list_library_fast/loading_more_list_library_fast.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../api/new/part.dart';
 import '../../../index.dart';
@@ -294,17 +297,67 @@ class _HotRankRepository extends LoadingMoreBase<Product> {
 
   int _page = 1;
   bool _hasMore = true;
+  bool _bypassCache = false;
+
+  ///本地首屏缓存有效期:10 分钟(榜单数据时效性强)
+  static const _cacheTtlMs = 10 * 60 * 1000;
+  String get _cacheKey => 'hotrank_cache_v1_${rankType}_$cid';
 
   @override
   Future<bool> refresh([bool notifyStateChanged = false]) {
     _page = 1;
     _hasMore = true;
+    //框架首次自动加载走 refresh()(无参),允许缓存;
+    //用户下拉刷新/失败重试走 refresh(true),强制走网络
+    if (notifyStateChanged) _bypassCache = true;
     return super.refresh(notifyStateChanged);
+  }
+
+  Future<List<Product>?> _readCache() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString(_cacheKey);
+      if (raw == null || raw.isEmpty) return null;
+      final cached = await decodeCachedListSmart(raw);
+      if (cached == null) return null;
+      if (DateTime.now().millisecondsSinceEpoch - cached.ts > _cacheTtlMs) {
+        return null;
+      }
+      final list = cached.list
+          .map((e) => Product.fromJson(
+              e is Map<String, dynamic> ? e : <String, dynamic>{}))
+          .where((p) => p.goodsId.isNotEmpty || p.title.isNotEmpty)
+          .toList();
+      return list.isEmpty ? null : list;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeCache(List<Product> list) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(_cacheKey, jsonEncode({
+        'ts': DateTime.now().millisecondsSinceEpoch,
+        'list': list.map((e) => e.toJson()).toList(),
+      }));
+    } catch (_) {}
   }
 
   @override
   Future<bool> loadData([bool isLoadMoreAction = false]) async {
     if (_page == 1) clear();
+    //首屏缓存优先:命中且未过期时直接渲染缓存第 1 页,翻页从第 2 页继续
+    if (_page == 1 && !_bypassCache) {
+      final cached = await _readCache();
+      if (cached != null) {
+        addAll(cached);
+        _page = 2;
+        _hasMore = true;
+        return true;
+      }
+    }
+    _bypassCache = false;
     //大淘客上游在榜单刷新窗口偶发返回空列表或瞬时失败(参考站也存在),首页最多自动重试2次再定论
     final maxAttempts = _page == 1 ? 3 : 1;
     List<Product> list = [];
@@ -329,6 +382,7 @@ class _HotRankRepository extends LoadingMoreBase<Product> {
     }
     if (list.isNotEmpty) {
       addAll(list);
+      if (_page == 1) _writeCache(list);
       _page++;
       _hasMore = list.length >= 20;
       return true;
@@ -380,7 +434,9 @@ class _TopThree extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: (Colors.white),
+          color: context.isDarkModel
+              ? const Color(0xFF242631)
+              : Colors.white,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
@@ -431,7 +487,9 @@ class _TopThree extends StatelessWidget {
               style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: const Color(0xFF333333)),
+                  color: context.isDarkModel
+                      ? Colors.white
+                      : const Color(0xFF333333)),
             ),
             const SizedBox(height: 4),
             Row(
@@ -495,7 +553,9 @@ class _CrazyCard extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: (Colors.white),
+          color: context.isDarkModel
+              ? const Color(0xFF242631)
+              : Colors.white,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(
@@ -532,7 +592,9 @@ class _CrazyCard extends StatelessWidget {
                           style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
-                              color: const Color(0xFF333333)),
+                              color: context.isDarkModel
+                                  ? Colors.white
+                                  : const Color(0xFF333333)),
                         ),
                       ),
                     ],

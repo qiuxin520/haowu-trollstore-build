@@ -824,9 +824,11 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
         ? containerWarp(
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.all(Radius.circular(8)),
+              decoration: BoxDecoration(
+                color: context.isDarkModel
+                    ? const Color(0xFF242631)
+                    : Colors.white,
+                borderRadius: const BorderRadius.all(Radius.circular(8)),
               ),
               child: Row(
                 children: [
@@ -1098,12 +1100,18 @@ class HaoDanKuDetailItemState extends ConsumerState<HaoDanKuDetailItem>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 4),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: context.isDarkModel
+              ? const Color(0xFF242631)
+              : Colors.white,
           border: Border.all(color: const Color(0xFFFC3650), width: 1),
           borderRadius: BorderRadius.circular(4),
         ),
-        child: const Text('马上抢',
-            style: TextStyle(fontSize: 14, color: Color(0xFFFC3650))),
+        child: Text('马上抢',
+            style: TextStyle(
+                fontSize: 14,
+                color: context.isDarkModel
+                    ? const Color(0xFFFF5A6E)
+                    : const Color(0xFFFC3650))),
       ),
     );
   }

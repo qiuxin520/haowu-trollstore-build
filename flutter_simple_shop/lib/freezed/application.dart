@@ -15,8 +15,11 @@ final application = FutureProvider.family<ApplicationModel, ApplocationContext>(
   } catch (e, s) {
     logger.e(e, error: e, stackTrace: s);
   }
+  // 分类页缓存优先:init() 内部先灌缓存(秒开)再后台拉网络,
+  // 这里不 await——避免分类网络请求阻塞整个 App 启动进入首页。
+  // init() 内部已对缓存/网络异常全部降级,不会抛未捕获异常。
   try {
-    await ref.read(categoryRiverpod).init();
+    ref.read(categoryRiverpod).init();
   } catch (e, s) {
     logger.e(e, error: e, stackTrace: s);
   }

@@ -1,11 +1,15 @@
+import 'dart:convert';
+
+import 'package:dd_js_util/dd_js_util.dart';
 import 'package:dd_js_util/model/models.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:loading_more_list_fast/loading_more_list_fast.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../api/new/part.dart';
-import '../../../modals/dd/product.dart';
+import '../../../index.dart';
 import '../../../widgets/app_refresh.dart';
 import '../../../widgets/index.dart';
 import '../../../widgets/loading/custom_loading_more_widget.dart';
@@ -43,20 +47,55 @@ class _JiuJiuIndexState extends ConsumerState<JiuJiuIndex>
   }
 
   Future<void> _loadCategories() async {
+    //缓存优先:分类几乎不变,命中直接渲染,后台再刷新
+    List<NineCategory>? cached;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString('nine_cate_cache_v1');
+      if (raw != null && raw.isNotEmpty) {
+        cached = (await decodeJsonSmart(raw) as List)
+            .map(NineCategory.fromJson)
+            .where((c) => c.title.isNotEmpty)
+            .toList();
+      }
+    } catch (_) {
+      cached = null;
+    }
+    if (!mounted) return;
+    if (cached != null && cached.isNotEmpty) {
+      setState(() {
+        _categories = cached!;
+        _initTabController();
+      });
+    }
     try {
       final list = await NineCateApi().request(
           const RequestParams(showDefaultLoading: false));
       if (!mounted) return;
-      setState(() {
-        _categories = list.isNotEmpty ? list : _fallback;
-        _initTabController();
-      });
+      if (list.isNotEmpty) {
+        setState(() {
+          _categories = list;
+          _initTabController();
+        });
+        //分类缓存有效期长(内容几乎不变),静默回写
+        SharedPreferences.getInstance().then((sp) {
+          sp.setString(
+              'nine_cate_cache_v1', jsonEncode(list.map((e) => e.toJson()).toList()));
+        }).catchError((_) {});
+      } else if (cached == null) {
+        setState(() {
+          _categories = _fallback;
+          _initTabController();
+        });
+      }
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _categories = _fallback;
-        _initTabController();
-      });
+      if (_categories.isEmpty) {
+        setState(() {
+          _categories = _fallback;
+          _initTabController();
+        });
+      }
     }
   }
 
@@ -82,7 +121,7 @@ class _JiuJiuIndexState extends ConsumerState<JiuJiuIndex>
     super.build(context);
     final topH = 44.0 + 82.0 + MediaQuery.of(context).padding.top;
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F5F5),
+      backgroundColor: context.isDarkModel ? const Color(0xFF121212) : const Color(0xFFF5F5F5),
       body: Stack(
         children: [
           //橙色曲线背景(商品卡下方为灰底) 源码 #appMain:before
@@ -318,48 +357,9 @@ class _NineTabState extends ConsumerState<_NineTab>
     );
   }
 
-  /// 近1小时疯抢(真实top接口数据)
+  /// 近1小时疯抢(真实top接口数据,缓存优先秒显)
   Widget _hotSection() {
-    return FutureBuilder<NineTopData>(
-      future: NineTopApi().request(const RequestParams(showDefaultLoading: false)),
-      builder: (context, snap) {
-        final data = snap.data ?? NineTopData.empty;
-        if (data.goodsList.isEmpty) return const SizedBox.shrink();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-              child: Row(
-                children: [
-                  const Text('近1小时疯抢',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold)),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.local_fire_department,
-                      size: 14, color: Color(0xFFFFF0B0)),
-                  Text('${_fmtNum(data.robbingNum)}人正在抢',
-                      style: const TextStyle(
-                          color: Color(0xFFFFF0B0), fontSize: 11)),
-                ],
-              ),
-            ),
-            SizedBox(
-              height: 176,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-                itemCount: data.goodsList.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (context, i) => _HotCard(data.goodsList[i]),
-              ),
-            ),
-          ],
-        );
-      },
-    );
+    return const _HotSection();
   }
 
   /// "为您精选"分隔图(源码 h3bt 切图)
@@ -376,6 +376,111 @@ class _NineTabState extends ConsumerState<_NineTab>
   bool get wantKeepAlive => true;
 }
 
+///近1小时疯抢区:缓存优先(30 分钟内直接秒显),后台拉新后覆盖
+class _HotSection extends StatefulWidget {
+  const _HotSection();
+
+  @override
+  State<_HotSection> createState() => _HotSectionState();
+}
+
+class _HotSectionState extends State<_HotSection> {
+  NineTopData _data = NineTopData.empty;
+  bool _fetched = false;
+
+  static const _cacheKey = 'nine_top_cache_v1';
+  static const _cacheTtlMs = 30 * 60 * 1000;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    //1)缓存优先
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString(_cacheKey);
+      if (raw != null && raw.isNotEmpty) {
+        final m = await decodeJsonSmart(raw) as Map<String, dynamic>;
+        final ts = (m['ts'] as num?)?.toInt() ?? 0;
+        if (DateTime.now().millisecondsSinceEpoch - ts <= _cacheTtlMs) {
+          final cached = NineTopData.fromJson(m);
+          if (mounted && cached.goodsList.isNotEmpty && _data.goodsList.isEmpty) {
+            setState(() => _data = cached);
+          }
+        }
+      }
+    } catch (_) {}
+    //2)网络拉新
+    try {
+      final fresh = await NineTopApi()
+          .request(const RequestParams(showDefaultLoading: false));
+      if (!mounted) return;
+      _fetched = true;
+      if (fresh.goodsList.isNotEmpty) {
+        setState(() => _data = fresh);
+        SharedPreferences.getInstance().then((sp) {
+          sp.setString(_cacheKey, jsonEncode({
+            'ts': DateTime.now().millisecondsSinceEpoch,
+            //fromJson 走 _ninePayload,取的是 data 字段,所以包一层
+            'data': {
+              'robbingNum': fresh.robbingNum,
+              'goodsList': fresh.goodsList.map((e) => e.toJson()).toList(),
+            },
+          }));
+        }).catchError((_) {});
+      }
+    } catch (_) {
+      _fetched = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = _data;
+    if (data.goodsList.isEmpty) {
+      //无缓存且没拉到网络数据:网络请求中显示占位高度,失败静默隐藏
+      return SizedBox(
+          height: _fetched ? 0 : 176, child: _fetched ? null : const SizedBox.shrink());
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+          child: Row(
+            children: [
+              const Text('近1小时疯抢',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(width: 8),
+              const Icon(Icons.local_fire_department,
+                  size: 14, color: Color(0xFFFFF0B0)),
+              Text('${_fmtNum(data.robbingNum)}人正在抢',
+                  style: const TextStyle(
+                      color: Color(0xFFFFF0B0), fontSize: 11)),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 176,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+            itemCount: data.goodsList.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, i) => _HotCard(data.goodsList[i]),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 ///横滑爆款卡:图 + 疯抢X件角标 + 标题 + 价
 class _HotCard extends StatelessWidget {
   final NineGoods p;
@@ -384,7 +489,9 @@ class _HotCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => context.push('/goods', extra: p.goodsid),
+      //DetailExtra 秒开:列表数据直接渲染详情首屏,后台再补券链
+      onTap: () =>
+          context.push('/goods', extra: DetailExtra(product: p.toProduct())),
       child: Container(
         width: 116,
         padding: const EdgeInsets.all(5),
@@ -475,7 +582,9 @@ class _NineGoodsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => context.push('/goods', extra: p.goodsid),
+      //DetailExtra 秒开:同上
+      onTap: () =>
+          context.push('/goods', extra: DetailExtra(product: p.toProduct())),
       child: Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(

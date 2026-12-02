@@ -35,8 +35,10 @@ class BrandRepository extends MyLoadingModel<BrandItem> {
       _hasMore = false;
       return true;
     } catch (e) {
-      _hasMore = false;
-      return isLoadMoreAction;
+      //不再吞错:抛给 loading_more 框架,由 CustomLoadingMoreWidget 显示
+      //全屏错误占位(首屏)或"服务繁忙"页脚(加载更多),并支持点击重试
+      if (!isLoadMoreAction) _hasMore = false;
+      rethrow;
     }
   }
 

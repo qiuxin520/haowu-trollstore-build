@@ -356,6 +356,29 @@ class ZheIndexState extends ConsumerState<ZheIndex> {
         ),
       );
     }
+    //加载失败且无数据:错误占位 + 点击重试(重拉当前 tab)
+    if (state.loadError && state.products.isEmpty) {
+      return SliverToBoxAdapter(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => ref
+              .read(zheRiverpod)
+              .onTabChange(state.tabIndex, force: true),
+          child: SizedBox(
+            height: 240,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.cloud_off, size: 36, color: Colors.grey[400]),
+                const SizedBox(height: 8),
+                const Text('折上折加载失败,点击重试',
+                    style: TextStyle(fontSize: 13, color: Colors.grey)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     if (state.products.isEmpty) {
       return SliverToBoxAdapter(
         child: SizedBox(

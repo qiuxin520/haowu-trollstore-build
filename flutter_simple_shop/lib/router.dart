@@ -132,14 +132,14 @@ FutureOr<String?> redirectToLogin(BuildContext context, GoRouterState state) {
 ///页面路由
 final routers = GoRouter(
   //根导航器也挂首页观察者:详情页等顶层路由返回时通知首页刷新
-  observers: [kHomeRouteObserver],
+  observers: [kHomeRouteObserver, kPerfRouteObserver],
   initialLocation: pagerUtil.home.routername,
   routes: [
     StatefulShellRoute.indexedStack(
       branches: [
         //首页分支:挂路由观察者,详情页返回时自动刷新首页数据
         StatefulShellBranch(
-          observers: [kHomeRouteObserver],
+          observers: [kHomeRouteObserver, kPerfRouteObserver],
           routes: [
             GoRoute(
               path: pagerUtil.home.routername,

@@ -205,6 +205,7 @@ class NineSubCategory {
         id: int.tryParse('${j is Map ? (j['id'] ?? 0) : 0}') ?? 0,
         title: j is Map ? '${j['title'] ?? ''}' : '',
       );
+  Map<String, dynamic> toJson() => {'id': id, 'title': title};
 }
 
 ///9.9包邮一级分类(含二级导航)
@@ -222,6 +223,11 @@ class NineCategory {
                 .map(NineSubCategory.fromJson))
             : const [],
       );
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'navList': subList.map((e) => e.toJson()).toList(),
+      };
 }
 
 ///9.9包邮商品(对齐源码字段: jiage/yuanjia/quanJine/xiaoliang/comment)
@@ -277,6 +283,43 @@ class NineGoods {
 
   ///券后价(源码 accSub 用原价-券额,但 jiage 已是券后价,优先用 jiage)
   double get finalPrice => price > 0 ? price : (originPrice - coupon);
+
+  ///本地首屏缓存序列化(与 fromJson 对应)
+  Map<String, dynamic> toJson() => {
+        'goodsid': goodsid,
+        'title': title,
+        'dtitle': dtitle,
+        'pic': pic,
+        'jiage': price,
+        'yuanjia': originPrice,
+        'quanJine': coupon,
+        'xiaoliang': sales,
+        'comment': comment,
+        'special': special,
+        'labelOne': labelOne,
+        'istmall': shopType,
+      };
+
+  ///转成 APP 详情模型:点击商品卡用 DetailExtra 秒进详情页(列表数据直接渲染,
+  ///goodsId 保留,详情页后台再补券链/店铺/推荐)
+  Product toProduct() {
+    final t = dtitle.isNotEmpty ? dtitle : title;
+    return Product(
+      goodsId: goodsid,
+      title: title,
+      dtitle: t,
+      //详情页轮播读 imgs 而非 mainPic,三处都要写,否则主图区空白
+      mainPic: pic,
+      imgs: pic,
+      detailPics: pic,
+      actualPrice: finalPrice,
+      originalPrice: originPrice,
+      couponPrice: coupon,
+      shopType: shopType,
+      monthSales: sales,
+      dailySales: sales,
+    );
+  }
 }
 
 ///9.9包邮疯抢榜数据

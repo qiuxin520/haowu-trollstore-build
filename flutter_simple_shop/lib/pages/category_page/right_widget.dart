@@ -21,7 +21,13 @@ class RightWidgetItme extends ConsumerWidget {
             radius: BorderRadius.circular(60),
           ),
           const SizedBox(height: 6),
-          Text(item.subcname, style: const TextStyle(fontSize: 13, color: Color(0xFF333333)))
+          //深色模式下二级分类名用浅色字,否则黑底黑字看不见
+          Text(item.subcname,
+              style: TextStyle(
+                  fontSize: 13,
+                  color: context.isDarkModel
+                      ? const Color(0xFFE6E6E6)
+                      : const Color(0xFF333333)))
         ],
       ),
     );

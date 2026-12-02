@@ -28,7 +28,7 @@ class HdkFindResponse extends MyLoadingModel<HdkFindItem> {
       final sp = await SharedPreferences.getInstance();
       final raw = sp.getString('$_cacheKey-$itemType');
       if (raw == null || raw.isEmpty) return;
-      final list = (jsonDecode(raw) as List)
+      final list = (await decodeJsonSmart(raw) as List)
           .map((e) => HdkFindItem.fromJson(e as Map<String, dynamic>))
           .where((e) => e.showText.isNotEmpty || e.images.isNotEmpty)
           .toList();
@@ -206,7 +206,7 @@ class HdkSubjectResponse extends MyLoadingModel<HdkSubject> {
       final sp = await SharedPreferences.getInstance();
       final raw = sp.getString(_cacheKey);
       if (raw == null || raw.isEmpty) return;
-      final list = (jsonDecode(raw) as List)
+      final list = (await decodeJsonSmart(raw) as List)
           .map((e) => HdkSubject.fromJson(e as Map<String, dynamic>))
           .where((e) => e.goods.isNotEmpty || e.showText.isNotEmpty)
           .toList();

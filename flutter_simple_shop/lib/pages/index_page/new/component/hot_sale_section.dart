@@ -31,7 +31,7 @@ class _HomeCache<T> {
       final sp = await SharedPreferences.getInstance();
       final raw = sp.getString(key);
       if (raw == null || raw.isEmpty) return null;
-      return decode(jsonDecode(raw));
+      return decode(await decodeJsonSmart(raw));
     } catch (e) {
       Logger().e(e);
       return null;
@@ -54,10 +54,28 @@ const _kFlashSaleCacheKey = 'home_flash_sale_cache_v1';
 const _kChoiceGoodsCacheKey = 'home_choice_goods_cache_v1';
 const _kChaoshiGoodsCacheKey = 'home_chaoshi_goods_cache_v1';
 
+///首页模块加载失败 toast 节流:10 秒内只弹一次,
+///避免四模块同时失败(如断网)时连弹四条把用户轰炸掉。
+DateTime? _lastHomeErrorToastAt;
+void showHomeModuleLoadErrorToast(String module, {bool usingCache = false}) {
+  final now = DateTime.now();
+  if (_lastHomeErrorToastAt != null &&
+      now.difference(_lastHomeErrorToastAt!) < const Duration(seconds: 10)) {
+    return;
+  }
+  _lastHomeErrorToastAt = now;
+  //注:不能用 showToast——dd_js_util 也导出了同名函数会歧义,这里直接走底层
+  utils.showMessage(usingCache
+      ? '网络异常,「$module」暂时展示缓存内容,可下拉刷新'
+      : '「$module」加载失败,请检查网络后重试');
+}
+
 ///通用「缓存优先+后台刷新」数据流:先发缓存(有则秒开),再发网络结果。
 ///[cache] 缓存读写器;[fetch] 网络请求;[isEmpty] 判断数据是否为空;
+///[module] 模块名,失败时弹节流 toast 告知用户(缓存兜底时提示在看缓存)。
 ///网络失败时若已有缓存则吞掉异常(继续展示缓存),无缓存才抛给 UI 显示错误态。
 Stream<T> _cacheFirstStream<T>({
+  required String module,
   required _HomeCache<T> cache,
   required Future<T> Function() fetch,
   required bool Function(T data) isEmpty,
@@ -69,6 +87,8 @@ Stream<T> _cacheFirstStream<T>({
     if (!isEmpty(fresh)) await cache.write(fresh);
     yield fresh;
   } catch (e) {
+    showHomeModuleLoadErrorToast(module,
+        usingCache: cached != null && !isEmpty(cached));
     if (cached == null || isEmpty(cached)) rethrow;
     //已有缓存:静默保留旧数据,等下次刷新
   }
@@ -251,6 +271,7 @@ final _flashSaleProvider =
   Future<MyDdqData> fetch() => MyNewApiByDdqGoods().request(const RequestParams(
       showDefaultLoading: false, data: {'pageId': '1', 'pageSize': '10'}));
   yield* _cacheFirstStream<MyDdqData>(
+    module: '限时秒杀',
     cache: _HomeCache<MyDdqData>(
       key: _kFlashSaleCacheKey,
       decode: (raw) => MyDdqData.fromJson(raw as Map<String, dynamic>),
@@ -448,13 +469,6 @@ class _FlashSaleSectionState extends ConsumerState<FlashSaleSection> {
               //定时刷新期间保留缓存数据,不闪回空白
               skipLoadingOnRefresh: true,
               data: (data) {
-                if (data.goodsList.isEmpty) {
-                  return _FlashSalePlaceholder(
-                      height: compact ? 170 : 200,
-                      icon: Icons.inventory_2_outlined,
-                      message: '暂无限时秒杀商品',
-                      onRetry: () => ref.invalidate(_flashSaleProvider));
-                }
                 //与网站一致:倒计时 = 本场总时长 - 自锚点起已过的时间。
                 //锚点只在首次加载或场次总时长变化时重置(网站刷新页面即重置),
                 //本处数据 5 分钟刷新一次但总时长不变时不重置,保证数字持续递减。
@@ -462,6 +476,13 @@ class _FlashSaleSectionState extends ConsumerState<FlashSaleSection> {
                 if (_countdownAnchor == null || total != _countdownBase) {
                   _countdownBase = total;
                   _countdownAnchor = DateTime.now();
+                }
+                if (data.goodsList.isEmpty) {
+                  return _HomeModulePlaceholder(
+                      height: compact ? 170 : 200,
+                      icon: Icons.inventory_2_outlined,
+                      message: '暂无限时秒杀商品',
+                      onRetry: () => ref.invalidate(_flashSaleProvider));
                 }
                 if (compact) {
                   return Padding(
@@ -489,8 +510,7 @@ class _FlashSaleSectionState extends ConsumerState<FlashSaleSection> {
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
-                    itemCount:
-                        data.goodsList.length.clamp(0, 10),
+                    itemCount: data.goodsList.length.clamp(0, 10),
                     separatorBuilder: (_, __) => const SizedBox(width: 10),
                     itemBuilder: (context, index) =>
                         _FlashSaleGoodsItem(data.goodsList[index]),
@@ -499,7 +519,7 @@ class _FlashSaleSectionState extends ConsumerState<FlashSaleSection> {
               },
               //一进首页不显示小羊,与其它模块一致用空白占位(保留高度避免布局跳动)
               loading: () => SizedBox(height: compact ? 170 : 200),
-              error: (e, s) => _FlashSalePlaceholder(
+              error: (e, s) => _HomeModulePlaceholder(
                   height: compact ? 170 : 200,
                   icon: Icons.cloud_off,
                   message: '限时秒杀加载失败,点击重试',
@@ -511,14 +531,14 @@ class _FlashSaleSectionState extends ConsumerState<FlashSaleSection> {
 
 }
 
-///秒杀区占位(加载失败/空数据):图标+文案+点击重试
-class _FlashSalePlaceholder extends StatelessWidget {
+///首页模块占位(加载失败/空数据):图标+文案+点击重试
+class _HomeModulePlaceholder extends StatelessWidget {
   final double height;
   final IconData icon;
   final String message;
   final VoidCallback onRetry;
 
-  const _FlashSalePlaceholder({
+  const _HomeModulePlaceholder({
     required this.height,
     required this.icon,
     required this.message,
@@ -613,7 +633,9 @@ class _FlashSaleGoodsItem extends StatelessWidget {
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 6),
               decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.isDarkModel
+                      ? const Color(0xFF2A2A2A)
+                      : Colors.white,
                   borderRadius: BorderRadius.circular(11),
                   boxShadow: [
                     BoxShadow(
@@ -669,6 +691,7 @@ final _hotSaleProvider = StreamProvider<List<Product>>((ref) async* {
       showDefaultLoading: false,
       data: {'rankType': '1', 'pageId': '1', 'pageSize': '2'}));
   yield* _cacheFirstStream<List<Product>>(
+    module: '全网热销榜',
     cache: _HomeCache<List<Product>>(
       key: _kHotSaleCacheKey,
       decode: (raw) => (raw as List)
@@ -796,9 +819,11 @@ class _HotSaleSectionState extends ConsumerState<HotSaleSection> {
               skipLoadingOnRefresh: true,
               data: (list) {
                 if (list.isEmpty) {
-                  return const SizedBox(
+                  return _HomeModulePlaceholder(
                       height: 170,
-                      child: Center(child: Text('热销榜暂无数据,下拉重试')));
+                      icon: Icons.inventory_2_outlined,
+                      message: '热销榜暂无数据,点击重试',
+                      onRetry: () => ref.invalidate(_hotSaleProvider));
                 }
                 return compact
                     ? Padding(
@@ -836,9 +861,11 @@ class _HotSaleSectionState extends ConsumerState<HotSaleSection> {
               },
               //一进首页不显示小羊,与其它模块一致用空白占位(保留高度避免布局跳动)
               loading: () => const SizedBox(height: 170),
-              error: (e, s) => const SizedBox(
+              error: (e, s) => _HomeModulePlaceholder(
                   height: 170,
-                  child: Center(child: Text('热销榜加载失败,下拉重试'))),
+                  icon: Icons.cloud_off,
+                  message: '热销榜加载失败,点击重试',
+                  onRetry: () => ref.invalidate(_hotSaleProvider)),
             ),
         ],
       ),
@@ -994,6 +1021,7 @@ final _choiceGoodsProvider =
         'version': 'v1.0.0',
       }));
   yield* _cacheFirstStream<List<Product>>(
+    module: '大家都在领',
     cache: _HomeCache<List<Product>>(
       key: _kChoiceGoodsCacheKey,
       decode: (raw) => (raw as List)
@@ -1235,7 +1263,7 @@ class _ChoiceGoodsSectionState extends ConsumerState<ChoiceGoodsSection> {
           },
           //一进首页不显示小羊,与其它模块一致用空白占位(保留高度避免布局跳动)
           loading: () => const SizedBox(height: 280),
-          error: (e, s) => _FlashSalePlaceholder(
+          error: (e, s) => _HomeModulePlaceholder(
               height: 280,
               icon: Icons.local_offer_outlined,
               message: '大家都在领加载失败,点击重试',
@@ -1437,6 +1465,7 @@ final _chaoshiGoodsProvider =
     StreamProvider<List<Product>>((ref) async* {
   ref.watch(_homeRefreshTick);
   yield* _cacheFirstStream<List<Product>>(
+    module: '天猫超市优惠攻略',
     cache: _HomeCache<List<Product>>(
       key: _kChaoshiGoodsCacheKey,
       decode: (raw) => (raw as List)
@@ -1497,7 +1526,15 @@ class ChaoshiSection extends ConsumerWidget {
             );
           },
           loading: () => const SizedBox.shrink(),
-          error: (e, _) => const SizedBox.shrink(),
+          //失败给明确的错误占位+点击重试,不再静默吞掉
+          error: (e, s) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: _HomeModulePlaceholder(
+                    height: 150,
+                    icon: Icons.cloud_off,
+                    message: '天猫超市加载失败,点击重试',
+                    onRetry: () => ref.invalidate(_chaoshiGoodsProvider)),
+              ),
         );
   }
 }

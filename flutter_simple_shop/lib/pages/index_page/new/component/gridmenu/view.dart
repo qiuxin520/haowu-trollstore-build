@@ -10,15 +10,30 @@ import '../../../../../freezed/home_menu.dart';
 import '../../../model/menus.dart';
 import '../../index_card_wrapper.dart';
 
+///宫格配置会话级缓存(5分钟TTL):宫格是纯后台配置,变化频率极低;
+///模块重建(下拉刷新/滚回视口)时复用同一 Future,不再每次都发请求。
+Future<List<GridMenuConfigItem>>? _gridMenuConfigFuture;
+DateTime? _gridMenuConfigAt;
+
 /// 首页的网格菜单(配置从服务端读取,后台管理可改标题和图标;读取失败回退内置默认)
 class GridMenuComponent extends MyView {
   const GridMenuComponent({super.key});
 
   @override
   Widget renderView(BuildContext context, ApplicationModel appCore) {
+    final now = DateTime.now();
+    final cached = _gridMenuConfigFuture;
+    if (cached == null ||
+        _gridMenuConfigAt == null ||
+        now.difference(_gridMenuConfigAt!) >
+            const Duration(minutes: 5)) {
+      _gridMenuConfigAt = now;
+      _gridMenuConfigFuture = MyNewApiByGridMenu()
+          .request(const RequestParams(showDefaultLoading: false))
+        ..catchError((_) => <GridMenuConfigItem>[]);
+    }
     return FutureBuilder<List<GridMenuConfigItem>>(
-      future: MyNewApiByGridMenu()
-          .request(const RequestParams(showDefaultLoading: false)),
+      future: _gridMenuConfigFuture,
       builder: (context, snap) {
         final menus = <HomeMenu>[];
         if (snap.hasData) {

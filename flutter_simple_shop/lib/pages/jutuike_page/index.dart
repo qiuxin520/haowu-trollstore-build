@@ -185,7 +185,9 @@ class _JutuikPageState extends State<JutuikPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F5F5),
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF121212)
+          : const Color(0xFFF5F5F5),
       body: Stack(
         children: [
           _loading
