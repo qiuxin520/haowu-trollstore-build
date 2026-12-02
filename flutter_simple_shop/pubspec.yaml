@@ -130,4 +130,5 @@ dependency_overrides:
   xml: 6.5.0
   win32: 5.10.1
   win32_registry: 1.1.5
+  device_info_plus: 11.3.0
   path_provider_android: 2.2.17
