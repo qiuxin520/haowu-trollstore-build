@@ -9,6 +9,7 @@ import '../../util/index.dart';
 import '../../widgets/index.dart';
 import 'riverpod.dart';
 import '../../widgets/app_refresh.dart';
+import '../../widgets/immersive_status_bar.dart';
 
 ///折上折页(参考 ffquan「折上折」单页 1:1 重做):
 ///紫色标题栏(#8e00d7) + banner图 + 品红"全网更新"胶囊 + 横滑分类tab
@@ -37,7 +38,10 @@ class ZheIndexState extends ConsumerState<ZheIndex> {
   Widget build(BuildContext context) {
     final state = ref.watch(zheRiverpod);
     final tabNames = <String>['推荐', ...kZheCates.map((e) => e.$2)];
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: const Color(0xff8e00d7),
+      darkIcons: false,
+      child: Scaffold(
       backgroundColor: const Color(0xfff5f5f9),
       body: Column(
         children: [
@@ -84,7 +88,7 @@ class ZheIndexState extends ConsumerState<ZheIndex> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   ///banner大图 + 白色大字标题 + 底部品红"全网更新"胶囊

@@ -20,7 +20,12 @@ class MyNewApiBySimpleGoodsList extends MyBaseApi<List<Product>> {
       return List<Product>.from(inner.map((e) {
         final m = e is Map ? Map<String, dynamic>.from(e) : <String, dynamic>{};
         //buydance端点部分字段是数字,模型要求String,统一规整;缺dtitle时回退title
-        for (final k in ['sellerId', 'couponConditions', 'couponId', 'activityId']) {
+        //注意:quanMLink 在 Product 模型里是 num 类型(g.dart: as num?),绝不能转 String,
+        //否则 as num? 抛 TypeError 导致整批解析失败(栏目页显示"网络貌似不佳")。
+        for (final k in [
+          'sellerId', 'couponConditions', 'couponId', 'activityId',
+          'couponLink', 'itemLink', 'mainPic', 'imgs',
+        ]) {
           final v = m[k];
           if (v is num) m[k] = '$v';
         }

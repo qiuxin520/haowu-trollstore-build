@@ -79,7 +79,11 @@ class DdqIndexHomeState extends ConsumerState<DdqIndexHome> {
     final imgH = context.screenWidth * 0.528; //头图按原始比例(1125x594)的高度
     final headerH = context.paddingTop + imgH; //含状态栏的头部总高
     final tabH = d(96); //场次tab高
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: const Color(0xFFF51445),
+      darkIcons: false,
+      transparent: true,
+      child: Scaffold(
         body: SizedBox(
       height: context.kBodyHeight + kToolbarHeight,
       width: context.screenWidth,
@@ -108,7 +112,7 @@ class DdqIndexHomeState extends ConsumerState<DdqIndexHome> {
           ),
         ],
       ),
-    ));
+    )));
   }
 
   ///固定头部(1:1 还原参考站源码):

@@ -1,10 +1,11 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="shop.itbug.demo1">
     <!-- Flutter needs it to communicate with the running application
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
 
-    <!-- 不申请相机权限(调试/性能构建也不申请),App 只从相册选图 -->
+    <uses-permission android:name="android.permission.CAMERA"/>
 
 
 </manifest>

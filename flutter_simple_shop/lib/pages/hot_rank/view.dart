@@ -13,6 +13,7 @@ import '../../../api/new/part.dart';
 import '../../../index.dart';
 import '../../../modals/dd/product.dart';
 import '../../../widgets/loading/custom_loading_more_widget.dart';
+import '../../widgets/immersive_status_bar.dart';
 
 ///疯抢榜页面(参考站/crazyrobbery样式):橙色主题+榜单更新倒计时+TOP1-3领奖台+TOP4以后热度值列表
 ///数据来自大淘客top榜单API:rankType 1实时榜 2全天榜;cid 大淘客一级分类
@@ -58,7 +59,11 @@ class _HotRankPageState extends State<HotRankPage>
   Widget build(BuildContext context) {
     //参考站 1:1:顶部整块背景图(橙红渐变+同心圆光环,底部白色圆弧),
     //标题艺术字 + 横滑分类tab + 倒计时胶囊 + 榜单内容全部叠在背景图上
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: const Color(0xFFFF7E33),
+      darkIcons: false,
+      transparent: true,
+      child: Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -150,7 +155,7 @@ class _HotRankPageState extends State<HotRankPage>
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

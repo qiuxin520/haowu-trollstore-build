@@ -246,10 +246,13 @@ class _XianbaoBarState extends State<XianbaoBar> {
   }
 }
 
-///秒杀数据刷新刻度:每5分钟发射一次(无人监听时自动停止)。
-///首页秒杀商品数据不需要随页面重建实时重拉,定时5分钟更新即可;
-///倒计时/场次文字仍由 FlashSaleSection 内部每秒 setState 实时刷新。
-final _flashSaleTick = StreamProvider.autoDispose<int>((ref) async* {
+///秒杀数据刷新刻度:每5分钟发射一次。
+///【2026-12-03 根因修复】这里绝不能用 autoDispose:常驻的 _flashSaleProvider
+///在 body 里 watch 本 tick,autoDispose 的 tick 每次被订阅就 yield 新值(tick++),
+///触发主 provider 重建,重建又重新订阅 tick -> 无限重建循环,主 stream 每次在
+///yield/await 处被取消,数据永远发不到 UI,首页秒杀骨架屏死转(实证 238ms 重建 10 次)。
+///改为常驻后:首次订阅 yield 0 触发一次重建,之后值不变不再重建,5 分钟一次正常刷新。
+final _flashSaleTick = StreamProvider<int>((ref) async* {
   var tick = 0;
   while (true) {
     yield tick++;
@@ -265,8 +268,26 @@ final _flashSaleProvider =
     StreamProvider<MyDdqData>((ref) async* {
   //只按5分钟刻度刷新数据,不再随首页重建/详情页返回实时重拉
   ref.watch(_flashSaleTick);
-  Future<MyDdqData> fetch() => MyNewApiByDdqGoods().request(const RequestParams(
-      showDefaultLoading: false, data: {'pageId': '1', 'pageSize': '10'}));
+  //不带场次:返回"当前场"数据;带场次:精准拉指定场(参考站 flashsale 同款参数)
+  Future<MyDdqData> pull({String? roundTime}) =>
+      MyNewApiByDdqGoods().request(RequestParams(
+        showDefaultLoading: false,
+        data: <String, dynamic>{
+          'pageId': '1',
+          'pageSize': '10',
+          if (roundTime != null) 'roundTime': roundTime,
+        },
+      ));
+  //上一整点场次时间,如 "2026-12-03 19:00"
+  String lastRoundTime() {
+    final now = DateTime.now();
+    final last =
+        DateTime(now.year, now.month, now.day, now.hour - 1);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${last.year}-${two(last.month)}-${two(last.day)} '
+        '${two(last.hour)}:00:00';
+  }
+
   yield* _cacheFirstStream<MyDdqData>(
     module: '限时秒杀',
     cache: _HomeCache<MyDdqData>(
@@ -275,12 +296,31 @@ final _flashSaleProvider =
       encode: (data) => data.toJson(),
     ),
     fetch: () async {
-      try {
-        return await fetch();
-      } catch (_) {
-        await Future.delayed(const Duration(milliseconds: 600));
-        return await fetch();
+      //上游(大淘客整点抢)偶发挂起时,后端转发连接不断被续命,dio receiveTimeout
+      //不生效,fetch 会永久挂起 -> 首页骨架屏死转(2026-12-03 20:24/20:37 实证)。
+      //与「大家都在领」同款 12s timeout 兜底:每次请求最多 12 秒,整条链路
+      //最多约 40 秒必出结果(数据/上一场/缓存/占位),不再死转。
+      //1)当前场空数据递增重试,跨过整点切换窗口;
+      //2)仍空带 roundTime 回退拉上一场(参考站同款参数);
+      //3)最终交给 _cacheFirstStream 缓存兜底。
+      Future<MyDdqData> pullT({String? roundTime}) =>
+          pull(roundTime: roundTime).timeout(const Duration(seconds: 12));
+      for (var attempt = 0; attempt < 2; attempt++) {
+        MyDdqData d;
+        try {
+          d = await pullT();
+        } catch (e) {
+          await Future.delayed(const Duration(milliseconds: 800));
+          continue;
+        }
+        if (d.goodsList.isNotEmpty) return d;
+        await Future.delayed(const Duration(milliseconds: 1200));
       }
+      try {
+        final prev = await pullT(roundTime: lastRoundTime());
+        if (prev.goodsList.isNotEmpty) return prev;
+      } catch (_) {}
+      return pullT();
     },
     isEmpty: (data) => data.goodsList.isEmpty,
   );
@@ -363,6 +403,12 @@ class _FlashSaleSectionState extends ConsumerState<FlashSaleSection> {
       final elapsed = DateTime.now().difference(_countdownAnchor!);
       left = _countdownBase - elapsed;
       if (left.isNegative) left = Duration.zero;
+    } else {
+      //数据未就绪(整点切换空窗口/首帧加载)时,按本机时间倒计时到下一个整点,
+      //不再显示 00:00:00 让用户误以为秒杀结束了;数据到达后由锚点接管。
+      final now = DateTime.now();
+      left = DateTime(now.year, now.month, now.day, now.hour + 1)
+          .difference(now);
     }
     final h = left.inHours.clamp(0, 99).toString().padLeft(2, '0');
     final m = (left.inMinutes % 60).toString().padLeft(2, '0');

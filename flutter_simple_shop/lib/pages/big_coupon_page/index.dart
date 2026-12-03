@@ -15,6 +15,7 @@ import '../../service/background_json.dart';
 import '../../widgets/index.dart';
 import '../../widgets/loading/custom_loading_more_widget.dart';
 import '../index.dart' as pages;
+import '../../widgets/immersive_status_bar.dart';
 
 /// 大额券热卖清单(参考 yhzu 活动页样式重做):
 /// 紫色渐变头(banner:大额券热卖清单/每日领神券最高省千元) + 白底分类 tab
@@ -86,7 +87,11 @@ class _BigCouponIndexState extends State<BigCouponIndex>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: const Color(0xFF5B1EB8),
+      darkIcons: false,
+      transparent: true,
+      child: Scaffold(
       backgroundColor: context.isDarkModel ? const Color(0xFF121212) : const Color(0xFFF5F6F9),
       body: Column(
         children: [
@@ -181,7 +186,7 @@ class _BigCouponIndexState extends State<BigCouponIndex>
           ),
         ],
       ),
-    );
+    ));
   }
 
   /// banner 区(整图素材: 金色大字+金条金币礼盒装饰+白胶囊副标)

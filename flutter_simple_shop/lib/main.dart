@@ -149,17 +149,23 @@ class DdShop extends View {
           builder: FlutterSmartDialog.init(
               loadingBuilder: MyCustomLoadingWidget.new,
               builder: (dialogContext, child) {
-                //状态栏随主题深浅色自动切换:浅色=白底深色图标,深色=深色底浅色图标
+                //状态栏随主题深浅色自动切换:浅色=白底深色图标,深色=深色底浅色图标。
+                //用根级 AnnotatedRegion 兜底(而不是手动 setSystemUIOverlayStyle):
+                //手动调用会压过页面级的 AnnotatedRegion(沉浸式状态栏),
+                //根级区域在 hit-test 中天然被页面级区域覆盖,页面没写沉浸式时才生效。
                 final isDark =
                     Theme.of(dialogContext).brightness == Brightness.dark;
-                SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-                  statusBarColor: isDark ? const Color(0xFF121212) : Colors.white,
-                  statusBarIconBrightness:
-                      isDark ? Brightness.light : Brightness.dark,
-                  statusBarBrightness:
-                      isDark ? Brightness.dark : Brightness.light,
-                ));
-                return child.scale(context);
+                return AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: SystemUiOverlayStyle(
+                    statusBarColor:
+                        isDark ? const Color(0xFF121212) : Colors.white,
+                    statusBarIconBrightness:
+                        isDark ? Brightness.light : Brightness.dark,
+                    statusBarBrightness:
+                        isDark ? Brightness.dark : Brightness.light,
+                  ),
+                  child: child.scale(context),
+                );
               }));
     });
   }

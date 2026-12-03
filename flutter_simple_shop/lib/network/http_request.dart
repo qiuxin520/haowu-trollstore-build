@@ -15,8 +15,8 @@ import 'result_model.dart';
 class HttpRequest {
   static Dio? dio;
 
-  // 遗留内网调试地址已废弃;统一走 HTTPS 线上域名,避免明文流量
-  static const String host = 'https://520596.xyz/tkapi';
+  // static const String host = 'http://192.168.43.44:8089/tkapi';
+  static const String host = 'http://192.168.199.118:8089/tkapi';
 
   /// 网络请求超时时间 10秒
   /// 注意超过十秒钟服务器可能不会 返回正确数据!

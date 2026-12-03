@@ -522,7 +522,11 @@ class _BrandSpecialState extends ConsumerState<BrandListPage>
   @override
   Widget build(BuildContext context) {
     final cats = _choiceness?.cats ?? const <CmsCategory>[];
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: const Color(0xffa46cf7),
+      darkIcons: false,
+      transparent: true, // 紫色渐变头部直接铺到状态栏,不用纯色块
+      child: Scaffold(
       backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF121212) : const Color(0xfff5f3fb),
       body: _choiceness == null && !_loadError
           ? const Center(child: SheepLoading())
@@ -566,6 +570,7 @@ class _BrandSpecialState extends ConsumerState<BrandListPage>
                     ],
                   ),
                 ),
+      ),
     );
   }
 

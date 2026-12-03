@@ -38,19 +38,24 @@ class AppBottomNav extends View {
   ///选中色用淘宝红(与详情页价格/疯抢榜数字一致),不用主题紫色
   Widget _buildIcon(
       int currentIndex, int index, String filename, BuildContext context) {
+    //本地图标是线上原图的副本(自带配色),直接显示不套 color,
+    //保证断网时与联网时图标外观完全一致。
     return IfWidget(
         expression: () => currentIndex == index,
-        trueBuild: () => ExtendedImage.asset(
+        trueBuild: () => Image.asset(
               'assets/nav/$filename.png',
               height: kNavIconSize,
               width: kNavIconSize,
-              color: const Color(0xFFE02020),
+              fit: BoxFit.contain,
             ),
-        elseBuild: () => ExtendedImage.asset(
-              'assets/nav/$filename-n.png',
-              height: kNavIconSize,
-              width: kNavIconSize,
-              color: context.iconColor,
+        elseBuild: () => Opacity(
+              opacity: 0.55, //与联网时 _buildNetworkIcon 未选中态一致
+              child: Image.asset(
+                'assets/nav/$filename-n.png',
+                height: kNavIconSize,
+                width: kNavIconSize,
+                fit: BoxFit.contain,
+              ),
             ));
   }
 
@@ -74,9 +79,14 @@ class AppBottomNav extends View {
             opacity: 0.55, child: networkImage(url)));
   }
 
+  ///本地图标兜底:直接用线上同步下来的原图(已含选中/未选中两套配色),
+  ///不再套 color 染色,否则会把描边图染成实心黑,与有网络时外观不一致。
   Widget _buildAssetFallback(String filename, BuildContext context) {
-    return ExtendedImage.asset('assets/nav/$filename.png',
-        height: kNavIconSize, width: kNavIconSize, color: context.iconColor);
+    return Opacity(
+      opacity: 0.55,
+      child: Image.asset('assets/nav/$filename.png',
+          height: kNavIconSize, width: kNavIconSize, fit: BoxFit.contain),
+    );
   }
 
   @override
@@ -100,8 +110,8 @@ class AppBottomNav extends View {
                   break;
                 }
               }
-              final fallbackKeys = ['home', 'jiujiu', 'fenlei', 'shoucang', 'my'];
-              final fallback = fallbackKeys[index];
+              //无网络时用与线上配置一致的兜底图标(本地 assets/nav 同名资源)
+              final fallback = bottomNavFallbackIcons[index];
               final title = (config?.title.isNotEmpty ?? false)
                   ? config!.title
                   : bottomMenus[index].title;
@@ -121,10 +131,16 @@ class AppBottomNav extends View {
 
 void remove() {}
 
+///无网络时底部导航的兜底配置:与服务端 /api/bottom-nav/list 当前配置保持一致
+///(首页/小编推荐/优惠线报/分类/我的),图标用本地 assets/nav 下同名资源,
+///确保断网时导航外观与有网络时一致。
 final bottomMenus = IList<AppbarMenu>(const IListConst([
   AppbarMenu(icon: 'home', title: '首页'),
-  AppbarMenu(icon: 'jiujiu', title: '小编推荐'),
+  AppbarMenu(icon: 'tuijian', title: '小编推荐'),
+  AppbarMenu(icon: 'xianbao', title: '优惠线报'),
   AppbarMenu(icon: 'fenlei', title: '分类'),
-  AppbarMenu(icon: 'shoucang', title: '收藏'),
-  AppbarMenu(icon: 'my', title: '我的'),
+  AppbarMenu(icon: 'shoucang', title: '我的'),
 ]));
+
+///兜底图标 key(与上面 title 一一对应):无网络时按此取本地图标
+const bottomNavFallbackIcons = ['home', 'tuijian', 'xianbao', 'fenlei', 'shoucang'];

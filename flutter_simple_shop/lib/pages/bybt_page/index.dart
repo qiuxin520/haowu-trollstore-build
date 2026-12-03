@@ -12,6 +12,7 @@ import '../../modals/dd/product.dart';
 import '../../widgets/index.dart';
 import '../../widgets/loading/custom_loading_more_widget.dart';
 import '../index.dart' as pages;
+import '../../widgets/immersive_status_bar.dart';
 
 /// 百亿补贴(参考 ffquan 单页样式重做):
 /// 红色 banner 头(#f52157) + 灰底(#f5f5f5) + 单列横向卡(左图右文,
@@ -61,7 +62,11 @@ class _ByBtIndexState extends State<ByBtIndex> {
   @override
   Widget build(BuildContext context) {
     final repository = _repository;
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: const Color(0xFFF52157),
+      darkIcons: false,
+      transparent: true,
+      child: Scaffold(
       backgroundColor: context.isDarkModel ? const Color(0xFF121212) : const Color(0xfff5f5f5),
       body: Column(
         children: [
@@ -110,7 +115,7 @@ class _ByBtIndexState extends State<ByBtIndex> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   /// 沉浸式头部:红色渐变延伸到状态栏(与其他宫格一致"到顶"),返回键+标题

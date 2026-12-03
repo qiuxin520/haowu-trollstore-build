@@ -7,6 +7,7 @@ import 'package:loading_more_list_library_fast/loading_more_list_library_fast.da
 import '../../api/new/part.dart';
 import '../../widgets/loading/custom_loading_more_widget.dart';
 import '../gather_page/index.dart' show GatherItemCard;
+import '../../widgets/immersive_status_bar.dart';
 
 /// 专题会场·APP原生页(轮播 link_type=4 banner 落地,参考站 #/custom-activity 的原生版):
 /// 数据源 dd_server /api/hdk/subject-items(cmspro activity/hdkActivityItemList,
@@ -28,7 +29,11 @@ class _SubjectPageState extends State<SubjectPage> {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final name = widget.title.isNotEmpty ? widget.title : '专题会场';
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: const Color(0xFFFF7E5F),
+      darkIcons: false,
+      transparent: true,
+      child: Scaffold(
       backgroundColor: dark ? const Color(0xFF121212) : const Color(0xFFF5F6F9),
       body: Column(
         children: [
@@ -89,7 +94,7 @@ class _SubjectPageState extends State<SubjectPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

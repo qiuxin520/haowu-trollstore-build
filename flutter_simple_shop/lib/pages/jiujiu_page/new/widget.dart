@@ -14,6 +14,7 @@ import '../../../widgets/app_refresh.dart';
 import '../../../widgets/index.dart';
 import '../../../widgets/loading/custom_loading_more_widget.dart';
 import 'repository.dart';
+import '../../../widgets/immersive_status_bar.dart';
 
 /// 9块9包邮(参考 ffquan 源码1:1还原):
 /// 橙色渐变椭圆头 + 黄色"9"标题图 + 一级分类横滑(接口下发) + 二级分类横滑
@@ -120,7 +121,11 @@ class _JiuJiuIndexState extends ConsumerState<JiuJiuIndex>
   Widget build(BuildContext context) {
     super.build(context);
     final topH = 44.0 + 82.0 + MediaQuery.of(context).padding.top;
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: const Color(0xFFFF9032),
+      darkIcons: false,
+      transparent: true,
+      child: Scaffold(
       backgroundColor: context.isDarkModel ? const Color(0xFF121212) : const Color(0xFFF5F5F5),
       body: Stack(
         children: [
@@ -164,7 +169,7 @@ class _JiuJiuIndexState extends ConsumerState<JiuJiuIndex>
           _header(context),
         ],
       ),
-    );
+    ));
   }
 
   /// 固定头部:返回 + "9"标题图 + 一级/二级分类 tab

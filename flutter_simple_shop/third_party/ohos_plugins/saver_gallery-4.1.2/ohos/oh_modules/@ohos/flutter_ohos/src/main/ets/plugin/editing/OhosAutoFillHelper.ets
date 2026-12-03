@@ -25,7 +25,7 @@ let hostAbilityName: string = 'EntryAbility';
 /** AutoFillTriggerType.AUTO_REQUEST; literal for API levels without kit export. */
 const AUTOFILL_TRIGGER_AUTO_REQUEST = 0;
 
-// The system any enum only defines four values on current
+// The system autoFillManager.AutoFillType enum only defines four values on current
 // devices (see AutoFillType.d.ts); sending any other number is rejected with error 401.
 const AUTOFILL_TYPE_UNSPECIFIED = 0;
 const AUTOFILL_TYPE_PASSWORD = 1;
@@ -78,7 +78,7 @@ export interface OhosAutoFillRect {
   height: number;
 }
 
-/** Internal PageNodeInfo; mapped to any.pageNodeInfos at request time. */
+/** Internal PageNodeInfo; mapped to autoFillManager.ViewData.pageNodeInfos at request time. */
 export interface OhosPageNodeInfo {
   id: number;
   depth: number;
@@ -106,7 +106,7 @@ export interface OhosViewData {
 interface AutoFillManagerPageNodeInfo {
   id: number;
   depth: number;
-  autoFillType: any;
+  autoFillType: autoFillManager.AutoFillType;
   tag: string;
   value: string;
   placeholder: string;
@@ -204,8 +204,8 @@ export class OhosAutoFillHelper {
     }
   }
 
-  private static toSdkAutoFillType(value: number): any {
-    return value as any;
+  private static toSdkAutoFillType(value: number): autoFillManager.AutoFillType {
+    return value as autoFillManager.AutoFillType;
   }
 
   // Hints arrive here already normalized by TextInputChannel.translateAutofillHint
@@ -517,7 +517,7 @@ export class OhosAutoFillHelper {
     };
   }
 
-  private static toManagerViewData(viewData: OhosViewData): any {
+  private static toManagerViewData(viewData: OhosViewData): autoFillManager.ViewData {
     const pageNodeInfos: AutoFillManagerPageNodeInfo[] = [];
     for (const node of viewData.pageNodeInfos) {
       pageNodeInfos.push(OhosAutoFillHelper.toManagerPageNodeInfo(node));
@@ -532,10 +532,10 @@ export class OhosAutoFillHelper {
       isUserSelected: viewData.isUserSelected,
       isOtherAccount: viewData.isOtherAccount,
     };
-    return managerViewData as any;
+    return managerViewData as autoFillManager.ViewData;
   }
 
-  static parseFillResult(viewData: any): Map<number, string> {
+  static parseFillResult(viewData: autoFillManager.ViewData): Map<number, string> {
     const values: Map<number, string> = new Map();
     const pageNodeInfos: OhosPageNodeInfo[] =
       (viewData as AutoFillManagerViewData).pageNodeInfos;
@@ -560,16 +560,64 @@ export class OhosAutoFillHelper {
     onSuccess: (values: Map<number, string>) => void,
     onFailure: (errCode: number) => void,
   ): void {
-    onFailure(-1);
-    return;
+    if (deviceInfo.sdkApiVersion < AUTOFILL_SUPPORT_API) {
+      onFailure(-1);
+      return;
+    }
+    OhosAutoFillHelper.logViewDataSummary(viewData, 'requestAutoFill before invoke');
+    const managerViewData = OhosAutoFillHelper.toManagerViewData(viewData);
+    const fillRequest = {
+      type: OhosAutoFillHelper.toSdkAutoFillType(autoFillType),
+      viewData: managerViewData,
+      customData: OhosAutoFillHelper.createEmptyCustomData(),
+      isPopup: false,
+      triggerType: AUTOFILL_TRIGGER_AUTO_REQUEST as autoFillManager.AutoFillTriggerType,
+    } as autoFillManager.FillRequest;
+    const callback: autoFillManager.AutoFillCallback = {
+      onSuccess: (filledViewData: autoFillManager.ViewData): void => {
+        const values = OhosAutoFillHelper.parseFillResult(filledViewData);
+        onSuccess(values);
+      },
+      onFailure: (result: autoFillManager.FillFailureResult): void => {
+        Log.e(TAG, 'requestAutoFill onFailure: ' + JSON.stringify(result));
+        onFailure(result.errCode);
+      },
+    };
+    try {
+      autoFillManager.requestAutoFill(uiContext, fillRequest, callback);
+    } catch (error) {
+      const businessError = error as BusinessError;
+      Log.e(TAG, 'requestAutoFill error code=' + businessError?.code +
+        ' message=' + businessError?.message);
+      onFailure(businessError?.code ?? -1);
+    }
   }
 
   static requestAutoSave(
     uiContext: UIContext,
     viewData: OhosViewData,
-    napiCallback: any,
+    napiCallback: autoFillManager.AutoSaveCallback,
   ): void {
-    napiCallback.onFailure();
-    return;
+    if (deviceInfo.sdkApiVersion < AUTOFILL_SUPPORT_API) {
+      napiCallback.onFailure();
+      return;
+    }
+    const saveRequest: autoFillManager.SaveRequest = {
+      viewData: OhosAutoFillHelper.toManagerViewData(viewData),
+    };
+    const validation = OhosAutoFillHelper.validateSaveViewData(viewData);
+    if (validation !== 'ok') {
+      Log.e(TAG, 'requestAutoSave aborted: invalid ViewData reason=' + validation);
+      napiCallback.onFailure();
+      return;
+    }
+    try {
+      autoFillManager.requestAutoSave(uiContext, saveRequest, napiCallback);
+    } catch (error) {
+      const businessError = error as BusinessError;
+      Log.e(TAG, 'requestAutoSave error code=' + businessError?.code +
+        ' message=' + businessError?.message + ' raw=' + JSON.stringify(error));
+      napiCallback.onFailure();
+    }
   }
 }

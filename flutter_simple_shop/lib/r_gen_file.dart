@@ -151,7 +151,6 @@ class MyAssets {
 
   static const assetsImagesAdJpg = 'assets/images/ad.jpg';
 
-  static const assetsImagesAdPng = 'assets/images/ad.png';
 
 
 

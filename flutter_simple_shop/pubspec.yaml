@@ -1,5 +1,5 @@
 name: demo1
-version: 1.0.15+2125
+version: 1.0.16+2126
 
 
 dependencies:
@@ -8,7 +8,6 @@ dependencies:
   dio: 5.9.0
   extended_image: 9.1.0
   hive_ce_flutter: 2.3.4
-  fbroadcast_nullsafety: 4.0.6
   loading_more_list_fast: ^7.3.0
   loading_more_list_library_fast: ^4.3.0
   dd_js_util:
@@ -21,17 +20,14 @@ dependencies:
   crypto: ^3.0.7
   encrypt: 5.0.3
   waterfall_flow: 3.1.1
-  html: 0.15.6
   palette_generator: 0.3.3+7
   flex_color_scheme: ^8.3.1
-  loading_animation_widget: 1.3.0
   fsuper_nullsafety: 3.0.3
   connectivity_plus: 7.3.1
   connectivity_plus_ohos: ^0.0.3
   shimmer: 3.0.0
   flutter_slidable: ^4.0.3
   image_picker: ^1.2.0
-  show_up_animation: 2.1.2
   pull_to_refresh_notification: 3.1.1
   easy_refresh: ^3.4.0
   lottie: ^3.1.2
@@ -48,10 +44,8 @@ dependencies:
     sdk: flutter
   url_launcher: ^6.3.2
   freezed_annotation: 3.1.0
-  permission_handler: 12.0.3
   get_it: 9.3.0
   package_info_plus: 9.0.1
-  blurrycontainer: 2.1.0
   scoped_model: ^2.0.0
   flutter_markdown: 0.7.7+1
   logger: ^2.6.2
@@ -66,7 +60,6 @@ dependencies:
   getuiflut: ^0.2.42
   fast_immutable_collections: ^11.1.0
   extended_nested_scroll_view: 6.2.1
-  keyboard_actions: 4.2.0
 dev_dependencies:
   json_serializable: 6.9.5
   freezed: 3.0.6
@@ -130,5 +123,4 @@ dependency_overrides:
   xml: 6.5.0
   win32: 5.10.1
   win32_registry: 1.1.5
-  device_info_plus: 11.3.0
   path_provider_android: 2.2.17

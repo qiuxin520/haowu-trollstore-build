@@ -10,6 +10,7 @@ import '../../api/new/part.dart';
 import '../../widgets/app_refresh.dart';
 import '../../widgets/loading/custom_loading_more_widget.dart';
 import '../index.dart' as pages;
+import '../../widgets/immersive_status_bar.dart';
 
 /// 福利清单·选品合集(参考站 gather_new 页的APP原生版,不走网站):
 /// 数据源 dd_server /api/hdk/activity-category + /api/hdk/activity-items
@@ -61,7 +62,11 @@ class _GatherPageState extends ConsumerState<GatherPage> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: _theme,
+      darkIcons: false,
+      transparent: true,
+      child: Scaffold(
       backgroundColor: dark ? const Color(0xFF121212) : const Color(0xFFF5F6F9),
       body: Column(
         children: [
@@ -176,7 +181,7 @@ class _GatherPageState extends ConsumerState<GatherPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

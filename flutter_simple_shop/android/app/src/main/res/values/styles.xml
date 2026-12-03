@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:statusBarColor">@android:color/white</item>
         <!-- Show a splash screen on the activity. Automatically removed when
              Flutter draws its first frame -->
         <item name="android:windowBackground">@drawable/launch_background</item>
@@ -10,6 +11,7 @@
     <!-- Activity 启动后的主题（core-splashscreen postSplashScreenTheme 指向它） -->
     <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:statusBarColor">@android:color/white</item>
         <!-- 必须开 drawsSystemBarBackgrounds,否则 Flutter 运行时 setStatusColor 被忽略,
              状态栏保持 Theme.Black 默认纯黑底(深色图标在黑底上不可见) -->
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>

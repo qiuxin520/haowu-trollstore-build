@@ -130,13 +130,18 @@ class _HomeWidgetsState extends ConsumerState<HomeWidgets>
     });
   }
 
-  ///下拉刷新:首页所有模块一起刷新(瀑布流等数据回来后收起刷新头)
+  ///下拉刷新:首页所有模块一起刷新。
+  ///刷新头不等慢接口:商品流最多等 3 秒,超时就收起刷新头,数据在后台继续到位;
+  ///其余模块由 tick 各自异步重拉,不阻塞刷新动画。
   Future<void> _refreshAll() async {
     _lastAutoRefresh = DateTime.now();
     //自增刷新计数器,轮播/线报/热销榜/限时秒杀/大家都在领同步重拉
     ref.read(_homeRefreshTick.notifier).state++;
     try {
-      await repository.refresh(true);
+      await repository.refresh(true).timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => false,
+      );
     } catch (_) {
       //单个模块失败不影响其它模块,也不让下拉刷新卡住
     }

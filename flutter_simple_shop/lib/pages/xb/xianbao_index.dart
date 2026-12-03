@@ -212,7 +212,11 @@ Future<void> _loadCategories() async {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: const Color(0xFFE93B47),
+      darkIcons: false,
+      transparent: true,
+      child: Scaffold(
       backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF121212) : const Color(0xFFF4F4F6),
       // "立即分享"悬浮钮暂隐藏(需要时恢复为 _ShareButton(onTap: _share))
       // floatingActionButton: _ShareButton(onTap: _share),
@@ -251,7 +255,7 @@ Future<void> _loadCategories() async {
           ],
         ),
       ),
-    );
+    ));
   }
 
   ///立即分享(分享文案)
@@ -281,16 +285,18 @@ class _XianbaoCenterHeader extends StatelessWidget {
     final topPad = context.paddingTop;
     return Stack(
       children: [
-        //状态栏垫底色(与banner图主色一致)
+        //banner整图延伸到状态栏;顶部下移一点,避免"羊毛线报"标题被状态栏图标压住
         Container(
           width: double.infinity,
           color: const Color(0xFFE93B47),
-          padding: EdgeInsets.only(top: topPad),
-          child: Image.asset(
-            'assets/images/xianbao_banner.jpg',
-            width: double.infinity,
-            fit: BoxFit.fitWidth,
-            alignment: Alignment.topCenter,
+          child: Padding(
+            padding: EdgeInsets.only(top: topPad * 0.55),
+            child: Image.asset(
+              'assets/images/xianbao_banner.jpg',
+              width: double.infinity,
+              fit: BoxFit.fitWidth,
+              alignment: Alignment.topCenter,
+            ),
           ),
         ),
         //右上角分享按钮:分享本页(与左上角返回箭头对称)

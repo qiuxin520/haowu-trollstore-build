@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../api/new/part.dart';
 import '../../service/taobao_launcher.dart';
 import '../../widgets/app_refresh.dart';
+import '../../widgets/immersive_status_bar.dart';
 
 /// 外卖 CPS 频道页(美团 / 饿了么):
 /// 好单库活动列表(red_activity 红包置顶 + time_activity 限时活动),
@@ -89,7 +90,11 @@ class _TakeoutPageState extends State<TakeoutPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: const Color(0xFFFF9412),
+      darkIcons: false,
+      transparent: true,
+      child: Scaffold(
       backgroundColor: context.isDarkModel ? const Color(0xFF121212) : const Color(0xFFF5F6F8),
       body: Column(
         children: [
@@ -122,7 +127,7 @@ class _TakeoutPageState extends State<TakeoutPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _buildHeader() {

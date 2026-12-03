@@ -47,10 +47,12 @@ void initInstanceObject() {
   getIt.registerSingleton(NewApiByCarouselProductsApi());
 }
 
-///启动时静默清理磁盘图片缓存；失败不影响启动
+///启动时静默清理磁盘图片缓存:只清 7 天前的过期图,近期的商品图保留复用,
+///避免每次冷启动都全清导致所有网络图重下载(首屏慢/费流量)。
+///用户主动点「清除缓存」时仍走全清(mine_page/favorite_page)。
 Future<void> _autoClearImageCache() async {
   try {
-    await clearDiskCachedImages();
+    await clearDiskCachedImages(duration: const Duration(days: 7));
   } catch (_) {}
 }
 
@@ -68,20 +70,10 @@ Future<void> initCaches() async {
 }
 
 class MyHttpOverrides extends HttpOverrides {
-  ///仅在调试模式对自有域名/本机放行自签证书;正式包一律严格校验
-  static const _debugAllowHosts = {
-    '520596.xyz',
-    'cms.520596.xyz',
-    'localhost',
-    '127.0.0.1',
-  };
-
   @override
   HttpClient createHttpClient(SecurityContext? context) {
-    final client = super.createHttpClient(context);
-    client.badCertificateCallback = (X509Certificate cert, String host, int port) {
-      return kDebugMode && _debugAllowHosts.contains(host);
-    };
-    return client;
+    return super.createHttpClient(context)
+      ..badCertificateCallback =
+          (X509Certificate cert, String host, int port) => true;
   }
 }

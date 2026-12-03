@@ -320,7 +320,7 @@ class SearchGuideBar extends StatelessWidget {
       appBar: AppBar(title: const Text('省钱攻略')),
       body: SingleChildScrollView(
         child: Image.asset(
-          'assets/images/save_guide.png',
+          'assets/images/save_guide.webp',
           width: double.infinity,
           fit: BoxFit.fitWidth,
         ),

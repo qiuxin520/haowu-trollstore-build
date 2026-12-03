@@ -10,6 +10,7 @@ import '../../modals/dd/product.dart';
 import '../../widgets/index.dart';
 import '../../widgets/loading/custom_loading_more_widget.dart';
 import '../index.dart' as pages;
+import '../../widgets/immersive_status_bar.dart';
 
 /// 大淘客栏目通用页(与 xszaa.yhzu.cn 活动页同源):
 /// 渐变头(返回键+标题+banner图) + 白底楼层tab + 双列瀑布流商品卡
@@ -71,7 +72,11 @@ class _DtkColumnPageState extends State<DtkColumnPage>
   Widget build(BuildContext context) {
     super.build(context);
     final theme = widget.themeColor;
-    return Scaffold(
+    return ImmersiveStatusBar(
+      color: widget.themeColor,
+      darkIcons: false,
+      transparent: true,
+      child: Scaffold(
       backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF121212) : const Color(0xFFF5F6F9),
       body: Column(
         children: [
@@ -184,7 +189,7 @@ class _DtkColumnPageState extends State<DtkColumnPage>
           ),
         ],
       ),
-    );
+    ));
   }
 
   @override

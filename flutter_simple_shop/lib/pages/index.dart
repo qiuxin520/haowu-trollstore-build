@@ -104,6 +104,7 @@ import 'panic_buying/repository_v2.dart';
 import 'user_home_page/header/vip_header.dart';
 import '../widgets/app_refresh.dart';
 import '../widgets/sheep_loading_widget.dart';
+import '../widgets/immersive_status_bar.dart';
 
 part 'best_seller_list.dart';
 

@@ -1,0 +1,133 @@
+name: demo1
+version: 1.0.16+2126
+
+
+dependencies:
+  shared_preferences: ^2.5.3
+  fcontrol_nullsafety: 2.0.0
+  dio: 5.9.0
+  extended_image: 9.1.0
+  hive_ce_flutter: 2.3.4
+  fbroadcast_nullsafety: 4.0.6
+  loading_more_list_fast: ^7.3.0
+  loading_more_list_library_fast: ^4.3.0
+  dd_js_util:
+    path: third_party/dd_js_util
+  simple_ui_theme: 0.0.2
+  share_plus: ^12.0.1
+  path_provider: ^2.1.5
+  hooks_riverpod: 2.6.1
+  fbutton_nullsafety: 5.0.0
+  crypto: ^3.0.7
+  encrypt: 5.0.3
+  waterfall_flow: 3.1.1
+  html: 0.15.6
+  palette_generator: 0.3.3+7
+  flex_color_scheme: ^8.3.1
+  loading_animation_widget: 1.3.0
+  fsuper_nullsafety: 3.0.3
+  connectivity_plus: 7.3.1
+  connectivity_plus_ohos: ^0.0.3
+  shimmer: 3.0.0
+  flutter_slidable: ^4.0.3
+  image_picker: ^1.2.0
+  show_up_animation: 2.1.2
+  pull_to_refresh_notification: 3.1.1
+  easy_refresh: ^3.4.0
+  lottie: ^3.1.2
+  bubble_tab_indicator: 0.1.6
+  flutter_swiper_null_safety_flutter3: 4.0.3
+  flutter_widget_from_html_core: 0.16.1
+  webview_flutter: 4.13.0
+  webview_flutter_android: 4.10.0
+  async: ^2.13.0
+  responsive_builder: 0.7.1
+  cupertino_icons: ^1.0.8
+  common_utils: 2.1.0
+  flutter:
+    sdk: flutter
+  url_launcher: ^6.3.2
+  freezed_annotation: 3.1.0
+  permission_handler: 12.0.3
+  get_it: 9.3.0
+  package_info_plus: 9.0.1
+  blurrycontainer: 2.1.0
+  scoped_model: ^2.0.0
+  flutter_markdown: 0.7.7+1
+  logger: ^2.6.2
+  animate_do: 4.2.0
+  go_router: 16.1.0
+  after_layout: 1.2.0
+  hive_ce: 2.23.3
+  flutter_smart_dialog: 4.9.8+9
+  json_annotation: 4.9.0
+  flutter_svg: 2.2.0
+  # 个推推送（官方插件，Android/iOS/HarmonyOS）
+  getuiflut: ^0.2.42
+  fast_immutable_collections: ^11.1.0
+  extended_nested_scroll_view: 6.2.1
+  keyboard_actions: 4.2.0
+dev_dependencies:
+  json_serializable: 6.9.5
+  freezed: 3.0.6
+  build_runner: 2.4.15
+  hive_ce_generator: 1.9.2
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/images/jutuike/
+    - assets/images/channel/
+    - assets/nav/
+    - assets/icons/
+    - assets/icons/ai_girl/
+    - assets/svg/
+    - assets/svg/user/
+    - assets/svg/cate/
+    - assets/loading_sheep/
+    - assets/json/
+    - assets/lottie/pull/
+    - assets/lottie/pull/images/
+    - assets/splash.png
+    - assets/seckill_tag_bg.png
+    - assets/yw_1222_baichuan.jpg
+    - assets/rank_realtime_tag_bg.png
+    - assets/rank_realtime_icon.png
+    - assets/rank_num_1.png
+    - assets/rank_num_2.png
+description: 好物安利,淘客版本 qq群667186542
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: '>=3.27.0'
+dependency_overrides:
+  flutter_lints: 5.0.0
+  web: ^1.1.1
+  meta: ^1.17.0
+  collection: ^1.19.1
+  flex_color_scheme:
+    path: third_party/flex_color_scheme
+
+  loading_more_list_fast:
+    path: third_party/loading_more_list
+  loading_more_list_library_fast:
+    path: third_party/loading_more_list_library
+  connectivity_plus_ohos:
+    path: third_party/connectivity_plus_ohos
+  path_provider:
+    path: third_party/path_provider
+  path: 1.9.0
+  # ---- HAP 构建临时 overrides(构建后删除) ----
+  device_info_plus_ohos:
+    path: third_party/ohos_plugins/device_info_plus_ohos-0.0.8
+  image_editor_ohos:
+    path: third_party/ohos_plugins/image_editor_ohos-0.0.9
+  path_provider_ohos:
+    path: third_party/ohos_plugins/path_provider_ohos
+  saver_gallery:
+    path: third_party/ohos_plugins/saver_gallery-4.1.2
+  # ---- 2026-12-02 锁定兼容版本(dbus 0.8.1+xml7 不兼容) ----
+  dbus: 0.7.11
+  xml: 6.5.0
+  win32: 5.10.1
+  win32_registry: 1.1.5
+  path_provider_android: 2.2.17
