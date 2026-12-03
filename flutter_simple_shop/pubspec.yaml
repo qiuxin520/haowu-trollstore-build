@@ -93,6 +93,7 @@ environment:
   sdk: '>=3.0.0 <4.0.0'
   flutter: '>=3.27.0'
 dependency_overrides:
+  device_info_plus: 11.3.0 # iOS构建必须锁定,12.x Windows代码与win32_registry不兼容
   flutter_lints: 5.0.0
   web: ^1.1.1
   meta: ^1.17.0
