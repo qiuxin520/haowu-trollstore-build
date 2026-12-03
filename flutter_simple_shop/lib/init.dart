@@ -68,10 +68,20 @@ Future<void> initCaches() async {
 }
 
 class MyHttpOverrides extends HttpOverrides {
+  ///仅在调试模式对自有域名/本机放行自签证书;正式包一律严格校验
+  static const _debugAllowHosts = {
+    '520596.xyz',
+    'cms.520596.xyz',
+    'localhost',
+    '127.0.0.1',
+  };
+
   @override
   HttpClient createHttpClient(SecurityContext? context) {
-    return super.createHttpClient(context)
-      ..badCertificateCallback =
-          (X509Certificate cert, String host, int port) => true;
+    final client = super.createHttpClient(context);
+    client.badCertificateCallback = (X509Certificate cert, String host, int port) {
+      return kDebugMode && _debugAllowHosts.contains(host);
+    };
+    return client;
   }
 }

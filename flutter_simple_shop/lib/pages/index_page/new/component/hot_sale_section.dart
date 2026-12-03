@@ -1,4 +1,4 @@
-part of '../../../index.dart';
+﻿part of '../../../index.dart';
 
 ///参考网站 wap 版「限时秒杀」配色(取自 app.4ef11b80.css 的 .home-row.two)
 const Color _kSeckillTitle = Color(0xFF333333); // 标题 .name
@@ -54,20 +54,10 @@ const _kFlashSaleCacheKey = 'home_flash_sale_cache_v1';
 const _kChoiceGoodsCacheKey = 'home_choice_goods_cache_v1';
 const _kChaoshiGoodsCacheKey = 'home_chaoshi_goods_cache_v1';
 
-///首页模块加载失败 toast 节流:10 秒内只弹一次,
-///避免四模块同时失败(如断网)时连弹四条把用户轰炸掉。
-DateTime? _lastHomeErrorToastAt;
+///首页模块加载失败不再弹任何 toast(用户要求静默)。
+///有缓存时静默展示缓存,无缓存时页面自身已有错误态/骨架占位,不再用浮层打扰用户。
 void showHomeModuleLoadErrorToast(String module, {bool usingCache = false}) {
-  final now = DateTime.now();
-  if (_lastHomeErrorToastAt != null &&
-      now.difference(_lastHomeErrorToastAt!) < const Duration(seconds: 10)) {
-    return;
-  }
-  _lastHomeErrorToastAt = now;
-  //注:不能用 showToast——dd_js_util 也导出了同名函数会歧义,这里直接走底层
-  utils.showMessage(usingCache
-      ? '网络异常,「$module」暂时展示缓存内容,可下拉刷新'
-      : '「$module」加载失败,请检查网络后重试');
+  // 静默:不做任何提示。保留函数签名避免改动所有调用点。
 }
 
 ///通用「缓存优先+后台刷新」数据流:先发缓存(有则秒开),再发网络结果。
@@ -84,8 +74,15 @@ Stream<T> _cacheFirstStream<T>({
   if (cached != null && !isEmpty(cached)) yield cached;
   try {
     final fresh = await fetch();
-    if (!isEmpty(fresh)) await cache.write(fresh);
-    yield fresh;
+    if (isEmpty(fresh)) {
+      //接口偶发返回空(整点切换/限流)时不清屏:优先回退到已有缓存,
+      //避免"刚开始有商品,过段时间自己变空白"。只有无缓存才 yield 空让 UI 显示空态。
+      if (cached != null && !isEmpty(cached)) yield cached;
+      else yield fresh;
+    } else {
+      await cache.write(fresh);
+      yield fresh;
+    }
   } catch (e) {
     showHomeModuleLoadErrorToast(module,
         usingCache: cached != null && !isEmpty(cached));
@@ -517,8 +514,9 @@ class _FlashSaleSectionState extends ConsumerState<FlashSaleSection> {
                   ),
                 );
               },
-              //一进首页不显示小羊,与其它模块一致用空白占位(保留高度避免布局跳动)
-              loading: () => SizedBox(height: compact ? 170 : 200),
+              //首屏等待接口时用骨架占位,不再是纯空白(用户反馈"秒杀是空的")
+              loading: () =>
+                  _HomeSkeleton(height: compact ? 170 : 200, count: 2),
               error: (e, s) => _HomeModulePlaceholder(
                   height: compact ? 170 : 200,
                   icon: Icons.cloud_off,
@@ -531,6 +529,58 @@ class _FlashSaleSectionState extends ConsumerState<FlashSaleSection> {
 
 }
 
+///首页模块首屏骨架:模拟商品卡(方形主图+胶囊+价格行),闪烁占位。
+///避免首屏等接口时整块纯空白,让用户明确看到"正在加载"。
+class _HomeSkeleton extends StatelessWidget {
+  final double height;
+  final int count;
+
+  const _HomeSkeleton({super.key, required this.height, this.count = 2});
+
+  Widget _one(BuildContext context) {
+    final w = count >= 3 ? 90.0 : 120.0;
+    return SizedBox(
+      width: w,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(height: w, width: w,
+                child: ColoredBox(color: context.isDarkModel ? const Color(0xFF333333) : const Color(0xFFEEEEEE))),
+          ),
+          const SizedBox(height: 6),
+          Container(height: 22, decoration: BoxDecoration(
+              color: context.isDarkModel ? const Color(0xFF333333) : const Color(0xFFEEEEEE),
+              borderRadius: BorderRadius.circular(11))),
+          const SizedBox(height: 4),
+          Container(height: 16, width: w * 0.5, decoration: BoxDecoration(
+              color: context.isDarkModel ? const Color(0xFF333333) : const Color(0xFFEEEEEE),
+              borderRadius: BorderRadius.circular(4))),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Shimmer.fromColors(
+      baseColor: context.isDarkModel ? const Color(0xFF2A2A2A) : const Color(0xFFF2F2F2),
+      highlightColor: context.isDarkModel ? const Color(0xFF3A3A3A) : const Color(0xFFE4E4E4),
+      child: SizedBox(
+        height: height,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          itemCount: count,
+          separatorBuilder: (_, __) => const SizedBox(width: 10),
+          itemBuilder: (context, _) => _one(context),
+        ),
+      ),
+    );
+  }
+}
 ///首页模块占位(加载失败/空数据):图标+文案+点击重试
 class _HomeModulePlaceholder extends StatelessWidget {
   final double height;
@@ -859,8 +909,8 @@ class _HotSaleSectionState extends ConsumerState<HotSaleSection> {
                         ),
                       );
               },
-              //一进首页不显示小羊,与其它模块一致用空白占位(保留高度避免布局跳动)
-              loading: () => const SizedBox(height: 170),
+              //首屏骨架占位,不再纯空白
+              loading: () => const _HomeSkeleton(height: 170, count: 2),
               error: (e, s) => _HomeModulePlaceholder(
                   height: 170,
                   icon: Icons.cloud_off,
@@ -1261,8 +1311,8 @@ class _ChoiceGoodsSectionState extends ConsumerState<ChoiceGoodsSection> {
               ],
             );
           },
-          //一进首页不显示小羊,与其它模块一致用空白占位(保留高度避免布局跳动)
-          loading: () => const SizedBox(height: 280),
+          //首屏骨架占位,不再纯空白
+          loading: () => const _HomeSkeleton(height: 280, count: 3),
           error: (e, s) => _HomeModulePlaceholder(
               height: 280,
               icon: Icons.local_offer_outlined,
