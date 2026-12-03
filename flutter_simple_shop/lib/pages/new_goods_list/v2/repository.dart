@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:dd_js_util/model/models.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:loading_more_list_fast/loading_more_list_fast.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../api/new/part.dart';
 import '../../../modals/dataoke/product_list_param.dart';
@@ -25,13 +28,75 @@ class ProductListRepository extends LoadingModel<Product> {
 
   _SubFetchMode? _subMode; //子分类模式(首次加载时解析)
   String _subKeyword = ''; //关键词模式的搜索词
+  bool _forceRefresh = false; //下拉刷新时强制走网络,跳过缓存
+
+  /// 分类列表本地缓存:10 分钟内重复进同一分类直接秒开,不重复请求。
+  /// key 按 cid/subcid/排序生成;存 JSON 字符串 + 时间戳。
+  static const _cacheTtl = Duration(minutes: 10);
+  static const _cacheKeyPrefix = 'cate_goods_cache_v1:';
+
+  String? get _cacheKey {
+    final sub = state.subcategor;
+    final id = sub != null ? 'sub${sub.subcid}' : 'cid${state.category.cid}';
+    return '$_cacheKeyPrefix$id:${state.sort}';
+  }
+
+  Future<List<Product>?> _readCache() async {
+    final key = _cacheKey;
+    if (key == null) return null;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString(key);
+      final ts = sp.getInt('${key}_ts') ?? 0;
+      if (raw == null || raw.isEmpty) return null;
+      if (DateTime.now().millisecondsSinceEpoch - ts > _cacheTtl.inMilliseconds) return null;
+      final list = (jsonDecode(raw) as List).map((e) => Product.fromJson(e)).toList();
+      return list.isEmpty ? null : list;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeCache(List<Product> list) async {
+    final key = _cacheKey;
+    if (key == null || list.isEmpty) return;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(key, jsonEncode(list.map((p) => p.toJson()).toList()));
+      await sp.setInt('${key}_ts', DateTime.now().millisecondsSinceEpoch);
+    } catch (_) {}
+  }
 
   @override
   Future<bool> loadData([bool isLoadMoreAction = false]) async {
     bool success = false;
+    // 首屏且非强制刷新:先读缓存秒显,再后台静默更新
+    if (!isLoadMoreAction && !_forceRefresh && state.page == 1) {
+      final cached = await _readCache();
+      if (cached != null && cached.isNotEmpty) {
+        state = state.copyWith(products: cached, initLoading: false);
+        addAll(cached);
+        success = true;
+        // 后台静默刷新(不阻塞 UI):只更新缓存,不动当前已显示的列表,
+        // 避免用户正在浏览时列表突然跳动;下次进分类就是新数据。
+        fetchData((v) => more = v, (v) {}).then((_) {
+          if (state.products.isNotEmpty) _writeCache(state.products);
+        });
+        return true;
+      }
+    }
+    _forceRefresh = false;
     await fetchData((v) => more = v, (v) => success = v);
+    if (state.products.isNotEmpty) await _writeCache(state.products);
     addAll(state.products);
     return success;
+  }
+
+  /// 下拉刷新:跳过缓存强制走网络
+  @override
+  Future<bool> refresh([bool notifyStateChanged = false]) async {
+    _forceRefresh = true;
+    return super.refresh(notifyStateChanged);
   }
 
   @override
