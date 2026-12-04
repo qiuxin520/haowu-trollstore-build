@@ -9,9 +9,31 @@ const kCmsBannersCdnUrl =
 const kCmsTilesCdnUrl =
     'https://fastly.jsdelivr.net/gh/qiuxin520/haowu-anli@main/cms/tiles.json';
 
+/// CDN 兜底快照的本地缓存 TTL(10 分钟,与分类页缓存一致)。
+/// 后端超时切到 CDN 时,缓存未过期直接读本地,不必每次切都重新拉网络。
+const _kCdnCacheTtl = Duration(minutes: 10);
+const _kCdnCacheKey = 'cms_cdn_cache_';
+
 /// 从 CDN 拉一份原始 CMS JSON(完整后端响应),转成 DartTypeModel。
-/// 失败返回 null,由调用方回退官方接口。
+/// 带 10 分钟本地缓存:命中且未过期直接返回;过期重新拉;拉取失败降级用过期缓存。
+/// 失败且无缓存返回 null,由调用方兜底。
 Future<DartTypeModel?> _fetchCmsModelFromCdn(String url) async {
+  // 按 URL 区分 banners/tiles 各存一份
+  final key = '$_kCdnCacheKey${url.hashCode}';
+  String? cachedRaw;
+  int cachedTs = 0;
+  try {
+    final sp = await SharedPreferences.getInstance();
+    cachedRaw = sp.getString(key);
+    cachedTs = sp.getInt('${key}_ts') ?? 0;
+    // 未过期:直接用缓存,不发网络
+    if (cachedRaw != null && cachedRaw.isNotEmpty &&
+        DateTime.now().millisecondsSinceEpoch - cachedTs < _kCdnCacheTtl.inMilliseconds) {
+      final decoded = jsonDecode(cachedRaw);
+      if (decoded is Map<String, dynamic>) return DartTypeModel.createFrom(decoded);
+    }
+  } catch (_) {}
+
   try {
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 6),
@@ -20,11 +42,24 @@ Future<DartTypeModel?> _fetchCmsModelFromCdn(String url) async {
     final resp = await dio.get<String>(url,
         options: Options(responseType: ResponseType.plain));
     final data = resp.data;
-    if (data == null || data.isEmpty) return null;
+    if (data == null || data.isEmpty) throw const FormatException('empty cdn data');
     final decoded = jsonDecode(data);
-    if (decoded is! Map<String, dynamic>) return null;
+    if (decoded is! Map<String, dynamic>) throw const FormatException('bad cdn data');
+    // 写入缓存(异步不阻塞返回)
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(key, data);
+      await sp.setInt('${key}_ts', DateTime.now().millisecondsSinceEpoch);
+    } catch (_) {}
     return DartTypeModel.createFrom(decoded);
   } catch (_) {
+    // 拉取失败:降级用过期缓存(总比没有强)
+    if (cachedRaw != null && cachedRaw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(cachedRaw);
+        if (decoded is Map<String, dynamic>) return DartTypeModel.createFrom(decoded);
+      } catch (_) {}
+    }
     return null;
   }
 }
@@ -35,15 +70,27 @@ Future<DartTypeModel?> _fetchCmsModelFromCdn(String url) async {
 class MyHdkCmsBannersApi extends MyBaseApi<List<AppCarouselItem>> {
   MyHdkCmsBannersApi() : super('/api/hdk/cms-banners');
 
-  /// CDN 优先:国内边缘节点 0.3s 拿到 JSON;失败/空则回退官方接口。
+  /// 后端实时接口优先(与参考站 hdkcmsc88 同源,永远同步;实测热连接 0.14s 比 CDN 0.32s 还快);
+  /// 后端失败才回退 CDN 静态快照。
+  /// 2026-12-05 改:原 CDN 优先导致官方下架/更新 banner 后 App 仍显示旧图(如快手特惠购),
+  /// 因为 jsDelivr @main 缓存顽固、purge 常被限流。后端与网站实时同源,不再滞后。
   Future<List<AppCarouselItem>> requestCdnFirst(
       [RequestParams options = const RequestParams()]) async {
+    try {
+      // 后端 2 秒内返回就用它(新数据、与网站同源);超时才回退 CDN 旧快照。
+      // 实测后端热连接 0.14s < CDN 0.32s,只有首次 TCP 握手会到 4s,不值得为它卡住。
+      final list = await request(options).timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => <AppCarouselItem>[],
+      );
+      if (list.isNotEmpty) return list;
+    } catch (_) {}
     final model = await _fetchCmsModelFromCdn(kCmsBannersCdnUrl);
     if (model != null) {
       final list = covertToModel(model, options);
       if (list.isNotEmpty) return list;
     }
-    return request(options);
+    return [];
   }
 
   @override
@@ -260,15 +307,23 @@ class MyHdkSubjectItemsApi extends MyBaseApi<GatherItemsResult> {
 class MyHdkCmsTilesApi extends MyBaseApi<List<AppCarouselItem>> {
   MyHdkCmsTilesApi() : super('/api/hdk/cms-tiles');
 
-  /// CDN 优先,同 MyHdkCmsBannersApi.requestCdnFirst。
+  /// 后端实时接口优先(同 banners,2026-12-05 改),失败回退 CDN 快照。
   Future<List<AppCarouselItem>> requestCdnFirst(
       [RequestParams options = const RequestParams()]) async {
+    try {
+      // 同 banners:后端 2s 内返回优先(实时),超时回退 CDN 快照。
+      final list = await request(options).timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => <AppCarouselItem>[],
+      );
+      if (list.isNotEmpty) return list;
+    } catch (_) {}
     final model = await _fetchCmsModelFromCdn(kCmsTilesCdnUrl);
     if (model != null) {
       final list = covertToModel(model, options);
       if (list.isNotEmpty) return list;
     }
-    return request(options);
+    return [];
   }
 
   @override

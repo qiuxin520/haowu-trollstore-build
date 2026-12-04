@@ -20,19 +20,32 @@ class _SheepLoadingState extends State<SheepLoading> {
   static const _frameDuration = Duration(milliseconds: 80);
   Timer? _timer;
   int _index = 0;
+  bool _precached = false;
 
   @override
   void initState() {
     super.initState();
+    _timer = Timer.periodic(_frameDuration, (_) {
+      if (mounted) setState(() => _index = (_index + 1) % _frameCount);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // precacheImage 会通过 context 同步解析 MediaQuery（createLocalImageConfiguration）。
+    // initState 阶段 InheritedWidget 尚未挂载，会触发
+    // "dependOnInheritedWidgetOfExactType called before initState completed" 的 debug 断言。
+    // didChangeDependencies 中 context 已可用；用标记保证只预缓存一次，
+    // 避免 MediaQuery 等祖先变化时重复触发。
+    if (_precached) return;
+    _precached = true;
     for (var i = 1; i <= _frameCount; i++) {
       precacheImage(
           AssetImage(
               'assets/loading_sheep/frame_${i.toString().padLeft(2, '0')}.webp'),
           context);
     }
-    _timer = Timer.periodic(_frameDuration, (_) {
-      if (mounted) setState(() => _index = (_index + 1) % _frameCount);
-    });
   }
 
   @override

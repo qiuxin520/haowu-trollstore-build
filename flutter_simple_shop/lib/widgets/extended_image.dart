@@ -1,5 +1,19 @@
 part of 'index.dart';
 
+/// 商品图按显示尺寸解码，清晰度优先：逻辑像素乘设备实际 devicePixelRatio
+/// 转成 ImageProvider.cacheWidth 所需的物理像素，不做 2x 封顶，
+/// 保证高 DPR 屏（3x/4x）上商品图不糊。相比淘宝原图 800px+，按卡片显示宽
+/// （约 150px）解码仍能省一半以上内存。使用 platformDispatcher 取 DPR，
+/// 无需 context，任何地方都可调用。尺寸非法时返回 null（回退原图默认解码）。
+int? cacheWidthFor(double displayWidth) {
+  if (!displayWidth.isFinite || displayWidth <= 0) return null;
+  final dpr =
+      WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio;
+  final scale = dpr <= 0 ? 1.0 : dpr;
+  final width = (displayWidth * scale).round();
+  return width > 0 ? width : null;
+}
+
 // 图像扩展组件
 class ExtendedImageWidget extends StatelessWidget {
   final String src;
@@ -28,6 +42,8 @@ class ExtendedImageWidget extends StatelessWidget {
           shape: BoxShape.rectangle,
           clearMemoryCacheWhenDispose: true,
           cache: true,
+          // 商品图按显示宽度解码，避免 800x800 原图按 150px 显示仍占大内存
+          cacheWidth: cacheWidthFor(w ?? width),
           enableLoadState: true,
           loadStateChanged: loadingState,
         )
@@ -45,7 +61,12 @@ class SimpleImage extends StatefulWidget {
   final String url;
   final BorderRadius? radius;
 
-  const SimpleImage({super.key, required this.url, this.radius});
+  /// 已知显示宽度时传入（逻辑像素），内部按 DPR 换算 cacheWidth。
+  /// 不传则维持原行为（按原图尺寸解码），不影响详情页大图等单例场景。
+  final double? displayWidth;
+
+  const SimpleImage(
+      {super.key, required this.url, this.radius, this.displayWidth});
 
   @override
   State<SimpleImage> createState() => _SimpleImageState();
@@ -70,6 +91,8 @@ class _SimpleImageState extends State<SimpleImage> {
   @override
   Widget build(BuildContext context) {
     final radius = widget.radius ?? BorderRadius.circular(8);
+    final displayWidth = widget.displayWidth;
+    final cacheWidth = displayWidth == null ? null : cacheWidthFor(displayWidth);
     if (_renderUrl.isEmpty) {
       return _placeholder(radius, '暂无图片');
     }
@@ -127,6 +150,8 @@ class _SimpleImageState extends State<SimpleImage> {
                 }
               },
               cache: true,
+              // 列表卡片传入显示宽度后按物理像素解码，长列表内存大幅下降
+              cacheWidth: cacheWidth,
               fit: BoxFit.cover,
               shape: BoxShape.rectangle,
               borderRadius: radius,

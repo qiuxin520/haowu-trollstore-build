@@ -717,6 +717,8 @@ class _FlashSaleGoodsItem extends StatelessWidget {
                   child: SimpleImage(
                     url: MImageUtils.magesProcessor(product.mainPic),
                     radius: BorderRadius.circular(8),
+                    // 秒杀横排卡：非紧凑 132px，紧凑两列各约 180px
+                    displayWidth: compact ? 180 : 132,
                   ),
                 ),
               ),
@@ -929,12 +931,14 @@ class _HotSaleSectionState extends ConsumerState<HotSaleSection> {
                           child: Row(
                             children: [
                               Expanded(
-                                child: _HotSaleGoodsItem(list.first, rank: 1),
+                                child: _HotSaleGoodsItem(list.first,
+                                    rank: 1, displayWidth: 180),
                               ),
                               const SizedBox(width: 6),
                               if (list.length > 1)
                                 Expanded(
-                                  child: _HotSaleGoodsItem(list[1], rank: 2),
+                                  child: _HotSaleGoodsItem(list[1],
+                                    rank: 2, displayWidth: 180),
                                 ),
                             ],
                           ),
@@ -975,7 +979,11 @@ class _HotSaleGoodsItem extends StatelessWidget {
   final Product product;
   final int rank;
 
-  const _HotSaleGoodsItem(this.product, {required this.rank});
+  /// 主图显示宽度（逻辑像素）：普通横排 120，紧凑两列约 180。
+  final double displayWidth;
+
+  const _HotSaleGoodsItem(this.product,
+      {required this.rank, this.displayWidth = 120});
 
   ///参考站 Vue filter salesNum(fa7d 的 h 函数):100 -> "100+"
   String _salesNum(num n) {
@@ -1016,6 +1024,8 @@ class _HotSaleGoodsItem extends StatelessWidget {
                   child: SimpleImage(
                     url: MImageUtils.magesProcessor(product.mainPic),
                     radius: BorderRadius.circular(8),
+                    // 热销榜横排卡按卡片宽度解码主图
+                    displayWidth: displayWidth,
                   ),
                 ),
                 Positioned(
@@ -1412,6 +1422,8 @@ class _ChoiceGoodsCard extends StatelessWidget {
                     child: SimpleImage(
                       url: MImageUtils.magesProcessor(product.mainPic),
                       radius: BorderRadius.circular(8),
+                      // 三列商品卡约 112px 宽，按显示尺寸解码
+                      displayWidth: 112,
                     ),
                   ),
                 ),
@@ -1665,6 +1677,8 @@ class _ChaoshiGoodsCard extends StatelessWidget {
                   product.mainPic,
                   width: 96,
                   height: 96,
+                  // 猫超横排小卡：按 96px 显示宽解码，别让 800px 原图常驻
+                  cacheWidth: cacheWidthFor(96),
                   fit: BoxFit.cover,
                   cache: true,
                 ),
